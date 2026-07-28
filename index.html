@@ -1,0 +1,1735 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MOS Auto-Grade — Chấm điểm auto, xịn xò hết nấc</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.4.2/mammoth.browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/4.1.1/tesseract.min.js"></script>
+<style>
+  :root{
+    --bg1:#ffffff; --bg2:#fff5ee; --bg3:#fff9f2;
+    --ink:#0b0b10; --dark:#ff5b1f;
+    --card:#ffffff; --card-soft:#faf7f4; --border:#ece8e4;
+    --sidebar:#ffffff;
+    --text:#0b0b10; --text-dim:#78737a;
+    --blue:#0ea5c4; --blue-dk:#0a86a0; --blue-lt:rgba(14,165,196,.12);
+    --green:#17c98d; --green-lt:rgba(23,201,141,.14);
+    --orange:#ff5b1f; --orange2:#ff8a3d; --orange-lt:rgba(255,91,31,.12);
+    --purple:#7a5cff; --purple-lt:rgba(122,92,255,.14);
+    --amber:#ff5b1f; --amber-dk:#e6440c;
+    --lime:#c8ff3d;
+    --accent:var(--amber); --accent2:var(--purple); --accent3:var(--blue);
+    --warn:#ff8a3d; --bad:#ff3b5c; --good:#17c98d;
+    --radius:22px; --radius-sm:14px;
+    --shadow-float:0 16px 36px -18px rgba(255,91,31,.22), 0 2px 8px rgba(11,11,16,.05);
+    --shadow-float-hover:0 22px 46px -16px rgba(255,91,31,.30), 0 3px 10px rgba(11,11,16,.07);
+    --shadow-press:0 4px 14px -6px rgba(255,91,31,.35);
+    --ic1:var(--blue); --ic2:var(--green); --ic3:var(--purple); --ic4:#5c7a99; --ic5:var(--orange); --ic6:var(--green);
+    --glass:var(--card); --glass-strong:#ffffff; --glass-border:var(--border);
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;
+    min-height:100vh;position:relative;overflow-x:hidden;
+    background:
+      linear-gradient(rgba(11,11,16,.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(11,11,16,.035) 1px, transparent 1px),
+      radial-gradient(900px 500px at 100% 0%, var(--bg2), transparent 55%),
+      var(--bg1);
+    background-size: 34px 34px, 34px 34px, 100% 100%, 100% 100%;
+  }
+  .bgblob{position:fixed;border-radius:50%;filter:blur(80px);z-index:0;opacity:.5;pointer-events:none;}
+  .bgblob.b1{width:480px;height:480px;top:-180px;left:-140px;background:radial-gradient(circle,var(--orange),transparent 70%);opacity:.28;animation:float1 22s ease-in-out infinite alternate;}
+  .bgblob.b2{width:420px;height:420px;bottom:-160px;right:-120px;background:radial-gradient(circle,var(--lime),transparent 70%);opacity:.22;animation:float2 26s ease-in-out infinite alternate;}
+  .bgblob.b3{width:340px;height:340px;top:40%;right:8%;background:radial-gradient(circle,var(--purple),transparent 70%);opacity:.18;animation:float3 19s ease-in-out infinite alternate;}
+  @keyframes float1{from{transform:translate(0,0) scale(1);}to{transform:translate(60px,50px) scale(1.12);}}
+  @keyframes float2{from{transform:translate(0,0) scale(1);}to{transform:translate(-50px,-40px) scale(1.08);}}
+  @keyframes float3{from{transform:translate(0,0) scale(1);}to{transform:translate(-30px,40px) scale(0.9);}}
+  @keyframes fadeInUp{from{opacity:0;transform:translateY(14px);}to{opacity:1;transform:translateY(0);}}
+  @keyframes chipBob{0%,100%{transform:translateY(0) rotate(0);}50%{transform:translateY(-6px) rotate(-3deg);}}
+  @keyframes confettiPop{0%{transform:translate(0,0) rotate(0);opacity:1;}100%{transform:translate(var(--dx),var(--dy)) rotate(var(--rot));opacity:0;}}
+  @keyframes rippleAnim{to{transform:translate(-50%,-50%) scale(22);opacity:0;}}
+  @keyframes btnLoadingPulse{0%,100%{opacity:1;}50%{opacity:.55;}}
+  @keyframes scoreGlowPop{0%{transform:scale(.7);opacity:0;}60%{transform:scale(1.08);opacity:1;}100%{transform:scale(1);opacity:1;}}
+
+  .ic-chip{animation:chipBob 3.4s ease-in-out infinite;}
+  .ic-chip.word{animation-delay:0s;}
+  .ic-chip.excel{animation-delay:.35s;}
+  .ic-chip.ppt{animation-delay:.7s;}
+
+  .confetti-piece{position:fixed;width:7px;height:10px;border-radius:2px;pointer-events:none;z-index:999;animation:confettiPop 1.15s cubic-bezier(.2,.8,.3,1) forwards;}
+
+  .btn{position:relative;overflow:hidden;}
+  .btn .ripple{position:absolute;left:0;top:0;border-radius:50%;background:rgba(255,255,255,.6);width:10px;height:10px;pointer-events:none;transform:translate(-50%,-50%) scale(0);animation:rippleAnim .6s ease-out forwards;}
+  .btn:disabled{animation:btnLoadingPulse 1.1s ease-in-out infinite;}
+
+  .score-pop{animation:scoreGlowPop .55s cubic-bezier(.2,.8,.3,1.4) both;}
+
+  section[id^="tab-"]{animation:fadeInUp .4s ease both;}
+  @keyframes pulseGlow{0%,100%{box-shadow:0 0 0 0 rgba(255,91,31,.35);}50%{box-shadow:0 0 0 8px rgba(255,91,31,0);}}
+
+  /* ---------- liquid glass (Apple-style refined glassmorphism) ---------- */
+  .liquid-glass{
+    position:relative;
+    background:rgba(255,255,255,.46);
+    backdrop-filter:blur(26px) saturate(200%);
+    -webkit-backdrop-filter:blur(26px) saturate(200%);
+    border:1px solid rgba(255,255,255,.75);
+    box-shadow:
+      0 18px 40px -18px rgba(11,11,16,.22),
+      0 2px 6px rgba(11,11,16,.05),
+      inset 0 1px 0 rgba(255,255,255,.95),
+      inset 0 -14px 24px -18px rgba(255,91,31,.10);
+    overflow:hidden;
+    isolation:isolate;
+  }
+  .liquid-glass::before{
+    content:'';position:absolute;top:-70%;left:-25%;width:75%;height:240%;
+    background:linear-gradient(115deg, rgba(255,255,255,.75) 0%, rgba(255,255,255,0) 45%);
+    transform:rotate(-14deg);pointer-events:none;z-index:0;
+  }
+  .liquid-glass::after{
+    content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.4);
+  }
+  .liquid-glass > *{position:relative;z-index:1;}
+
+  .shell{max-width:1280px;margin:0 auto;padding:20px;position:relative;z-index:1;display:flex;gap:20px;align-items:flex-start;}
+  .sidebar{
+    width:220px;flex:none;border-radius:24px;
+    padding:18px 14px;position:sticky;top:20px;
+    transition:box-shadow .3s ease;
+  }
+  .sidebar-logo{display:flex;align-items:center;gap:10px;padding:6px 8px 18px;}
+  .sidebar-logo .logo{width:32px;height:32px;border-radius:11px;background:linear-gradient(150deg,var(--orange2),var(--orange));display:flex;align-items:center;justify-content:center;font-weight:900;font-size:11px;color:#fff;flex:none;box-shadow:0 6px 16px -4px rgba(255,91,31,.55);}
+  .sidebar-logo h1{font-size:14.5px;margin:0;font-weight:900;letter-spacing:-.02em;color:var(--ink);}
+  .sidebar-logo span{color:var(--text-dim);font-size:10px;display:block;font-weight:600;}
+
+  nav.tabs{display:flex;flex-direction:column;gap:5px;background:transparent;padding:0;border-radius:0;border:none;box-shadow:none;}
+  nav.tabs button{
+    display:flex;align-items:center;gap:10px;text-align:left;background:transparent;border:1px solid transparent;color:var(--text-dim);
+    padding:13px 12px;min-height:44px;border-radius:14px;font-size:13px;font-weight:800;cursor:pointer;transition:.2s cubic-bezier(.2,.9,.3,1.3);
+  }
+  nav.tabs button.active{
+    background:rgba(255,255,255,.55);backdrop-filter:blur(14px) saturate(180%);-webkit-backdrop-filter:blur(14px) saturate(180%);
+    color:var(--orange);border-color:rgba(255,255,255,.8);
+    box-shadow:0 8px 20px -10px rgba(255,91,31,.35), inset 0 1px 0 rgba(255,255,255,.9), inset 3px 0 0 var(--orange);
+    transform:translateX(2px);
+  }
+  nav.tabs button:not(.active):hover{background:rgba(255,255,255,.35);color:var(--ink);transform:translateX(2px);}
+  nav.tabs button:active{transform:scale(.97);}
+
+  /* ---------- tech-console nav (distinctive override) ---------- */
+  .sidebar.tech-nav{
+    background:linear-gradient(180deg,#0b0d12,#14161e) !important;
+    border:1px solid rgba(255,91,31,.35) !important;
+    backdrop-filter:none !important; -webkit-backdrop-filter:none !important;
+    box-shadow:0 0 0 1px rgba(255,91,31,.08), 0 26px 60px -26px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.05) !important;
+    font-family:ui-monospace,'SF Mono','Cascadia Code','Roboto Mono',monospace;
+  }
+  .sidebar.tech-nav::before{
+    content:'';position:absolute;inset:0;transform:none;
+    background-image:linear-gradient(rgba(255,91,31,.07) 1px, transparent 1px), linear-gradient(90deg, rgba(255,91,31,.07) 1px, transparent 1px);
+    background-size:14px 14px;pointer-events:none;z-index:0;
+  }
+  .sidebar.tech-nav::after{box-shadow:inset 0 0 0 1px rgba(255,91,31,.18);}
+  .scanline{
+    position:absolute;left:0;right:0;height:2px;top:0;z-index:2;pointer-events:none;
+    background:linear-gradient(90deg, transparent, rgba(255,138,61,.9), transparent);
+    box-shadow:0 0 8px 1px rgba(255,138,61,.7);
+    animation:scanMove 4.5s linear infinite;
+  }
+  @keyframes scanMove{0%{top:0;opacity:0;}6%{opacity:1;}94%{opacity:1;}100%{top:100%;opacity:0;}}
+  .blink-dot{display:inline-block;width:5px;height:5px;border-radius:50%;background:#39ff8a;box-shadow:0 0 6px #39ff8a;margin-left:3px;animation:blinkDot 1.4s ease-in-out infinite;}
+  @keyframes blinkDot{0%,100%{opacity:1;}50%{opacity:.2;}}
+
+  .tech-nav .sidebar-logo .logo{
+    background:transparent;border:1.5px solid var(--orange);border-radius:6px;color:var(--orange);
+    font-family:inherit;letter-spacing:-.02em;box-shadow:0 0 14px rgba(255,91,31,.5), inset 0 0 10px rgba(255,91,31,.12);
+  }
+  .tech-nav .sidebar-logo h1{color:#f4f2ec;font-family:inherit;letter-spacing:.03em;font-size:12.5px;}
+  .tech-nav .sidebar-logo span{color:#ff8a3d;font-family:inherit;font-size:9.5px;letter-spacing:.02em;}
+
+  .tech-nav nav.tabs button{
+    color:#83848f;border:1px solid transparent;border-radius:4px;font-family:inherit;letter-spacing:.03em;
+    clip-path:polygon(0 0,100% 0,100% 100%,9px 100%,0 calc(100% - 9px));
+    gap:9px;
+  }
+  .tech-nav .nav-idx{font-size:10px;color:#54555f;font-weight:700;}
+  .tech-nav nav.tabs button.active .nav-idx{color:var(--orange);}
+  .tech-nav .nav-lbl{flex:1;}
+  .tech-nav .nav-chevron{opacity:0;transition:.2s;font-weight:400;color:var(--orange);}
+  .tech-nav nav.tabs button.active .nav-chevron, .tech-nav nav.tabs button:hover .nav-chevron{opacity:1;}
+  .tech-nav nav.tabs button.active{
+    background:linear-gradient(90deg, rgba(255,91,31,.2), rgba(255,91,31,.02) 80%);
+    color:#fff;border-color:rgba(255,91,31,.4);
+    box-shadow:inset 3px 0 0 var(--orange), 0 0 18px -4px rgba(255,91,31,.55);
+    transform:none;
+  }
+  .tech-nav nav.tabs button:not(.active):hover{background:rgba(255,255,255,.045);color:#e7e7ee;transform:none;}
+
+  .sidebar-status{
+    margin-top:16px;padding-top:13px;border-top:1px dashed rgba(255,91,31,.3);
+    font-family:ui-monospace,'SF Mono','Cascadia Code',monospace;font-size:9.5px;color:#6b6c76;letter-spacing:.05em;
+    display:flex;align-items:center;gap:6px;text-transform:uppercase;
+  }
+  .status-dot{width:6px;height:6px;border-radius:50%;background:#39ff8a;box-shadow:0 0 6px #39ff8a;animation:blinkDot 1.4s ease-in-out infinite;flex:none;}
+  .status-ver{margin-left:auto;color:#ff8a3d;}
+
+  .app{flex:1;min-width:0;}
+
+  .herobar{
+    background:linear-gradient(135deg,#fff,var(--bg2));border:1px solid var(--border);border-radius:28px 28px 28px 10px;padding:26px 28px;margin-bottom:16px;
+    box-shadow:var(--shadow-float);display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;
+    animation:fadeInUp .5s ease both;position:relative;overflow:hidden;
+  }
+  .herobar::before{
+    content:'';position:absolute;top:-45%;right:-8%;width:360px;height:360px;border-radius:50%;
+    background:radial-gradient(circle, rgba(255,91,31,.22), rgba(255,91,31,.05) 45%, transparent 70%);
+    pointer-events:none;z-index:0;
+  }
+  .herobar > *{position:relative;z-index:1;}
+  .herobar .greet{color:var(--text-dim);font-size:13px;font-weight:700;margin-bottom:6px;}
+  .herobar h1{font-size:25px;margin:0;font-weight:900;letter-spacing:-.02em;line-height:1.2;max-width:420px;color:var(--ink);}
+  .herobar h1 .accentline{color:var(--orange);}
+  .herobar .herosub{color:var(--text-dim);font-size:12.5px;margin-top:8px;font-weight:600;}
+  .mos-badge{display:flex;align-items:center;gap:14px;position:relative;}
+  .mos-title{font-size:42px;font-weight:900;letter-spacing:-.03em;background:linear-gradient(150deg,var(--orange2),var(--orange));-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 18px rgba(255,91,31,.35));}
+  .sig-tag{position:absolute;top:-14px;left:-6px;transform:rotate(-7deg);background:var(--ink);color:#fff;font-size:9.5px;font-weight:800;padding:3px 8px;border-radius:6px;letter-spacing:.02em;box-shadow:0 4px 10px -3px rgba(0,0,0,.35);}
+  .grain{position:fixed;inset:0;z-index:2;pointer-events:none;opacity:.035;mix-blend-mode:multiply;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  .ic-row{display:flex;gap:8px;align-items:flex-end;}
+  .ic-chip:nth-child(1){transform:rotate(-6deg) translateY(2px);}
+  .ic-chip:nth-child(2){transform:rotate(3deg) translateY(-4px);}
+  .ic-chip:nth-child(3){transform:rotate(-3deg) translateY(1px);}
+  .ic-chip:hover{transform:translateY(-5px) rotate(0deg) scale(1.08) !important;}
+  .mos-badge{transform:rotate(-1.5deg);}
+  .accentline{position:relative;display:inline-block;}
+  .accentline::after{
+    content:'';position:absolute;left:-2px;right:-2px;bottom:-4px;height:8px;z-index:-1;
+    background:linear-gradient(120deg,var(--orange2),var(--orange));opacity:.28;
+    clip-path:polygon(0% 40%,8% 15%,22% 55%,38% 10%,55% 60%,72% 20%,88% 50%,100% 30%,100% 100%,0% 100%);
+  }
+  .ic-chip{width:46px;height:46px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:900;font-size:13px;color:#fff;box-shadow:var(--shadow-float);transition:transform .2s ease;}
+  .ic-chip:hover{transform:translateY(-3px) rotate(-4deg) scale(1.05);}
+  .ic-chip .sub{font-size:7px;font-weight:800;opacity:.95;letter-spacing:.03em;}
+  .ic-chip.word{background:linear-gradient(150deg,#33c2e0,var(--blue-dk));box-shadow:0 8px 20px -6px rgba(14,165,196,.55);}
+  .ic-chip.excel{background:linear-gradient(150deg,#3de8a8,#0fae72);box-shadow:0 8px 20px -6px rgba(23,201,141,.55);}
+  .ic-chip.ppt{background:linear-gradient(150deg,var(--orange2),var(--orange));box-shadow:0 8px 20px -6px rgba(255,91,31,.55);}
+
+  header.top{display:none;}
+
+  .canvas{background:transparent;border:none;padding:0;box-shadow:none;}
+
+  .card{
+    background:var(--card);
+    border:1px solid var(--border);border-radius:var(--radius);padding:22px;margin-bottom:18px;
+    box-shadow:var(--shadow-float);transition:transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+    animation:fadeInUp .45s ease both;position:relative;
+  }
+  .card:hover{transform:translateY(-3px);box-shadow:var(--shadow-float-hover);border-color:rgba(255,91,31,.3);}
+  .card h2{font-size:15.5px;margin:0 0 4px;font-weight:900;letter-spacing:-.01em;display:flex;align-items:center;gap:9px;color:var(--ink);}
+  .card .sub{color:var(--text-dim);font-size:12.5px;margin-bottom:16px;font-weight:600;}
+  .icobadge{width:28px;height:28px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;flex:none;color:#fff;box-shadow:0 6px 14px -4px rgba(255,91,31,.4);}
+
+  .grid{display:grid;gap:16px;}
+  .grid.cols-3{grid-template-columns:repeat(3,1fr);}
+  .grid.cols-2{grid-template-columns:repeat(2,1fr);}
+  @media(max-width:800px){.grid.cols-3,.grid.cols-2{grid-template-columns:1fr;}}
+
+  label{display:block;font-size:11px;color:var(--text-dim);margin-bottom:6px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;}
+  input[type=text],input[type=number],select{
+    width:100%;background:var(--card-soft);border:1.5px solid var(--border);color:var(--text);
+    padding:10px 12px;border-radius:var(--radius-sm);font-size:13px;outline:none;transition:.2s;font-weight:600;
+  }
+  input[type=text]:focus,input[type=number]:focus,select:focus{border-color:var(--orange);box-shadow:0 0 0 3px rgba(255,91,31,.14);}
+  input[type=text]::placeholder,input[type=number]::placeholder{color:#b3aeb0;font-weight:500;}
+  select option{background:#fff;color:var(--text);}
+
+  .filebox{border:1.5px dashed rgba(255,91,31,.4);border-radius:var(--radius-sm);padding:13px;text-align:center;background:var(--orange-lt);cursor:pointer;position:relative;transition:.2s;}
+  .filebox:hover{background:rgba(255,91,31,.18);transform:translateY(-2px);}
+  .filebox input{position:absolute;inset:0;opacity:0;cursor:pointer;}
+  .filebox .name{font-size:12px;color:var(--amber-dk);font-weight:800;word-break:break-all;}
+  .filebox .hint{font-size:11.5px;color:var(--text-dim);}
+
+  .btn{background:linear-gradient(150deg,var(--orange2),var(--orange));color:#fff;border:none;padding:12px 22px;border-radius:99px;font-size:13px;font-weight:800;cursor:pointer;box-shadow:0 0 0 1px rgba(255,91,31,.15), 0 10px 26px -8px rgba(255,91,31,.55), var(--shadow-float);transition:.18s;}
+  .btn:hover{transform:translateY(-2px);box-shadow:0 0 0 1px rgba(255,91,31,.25), 0 16px 36px -8px rgba(255,91,31,.65), var(--shadow-float-hover);}
+  .btn:active{transform:translateY(1px);box-shadow:var(--shadow-press);}
+  .btn.ghost{background:#fff;border:1.5px solid var(--border);color:var(--ink);box-shadow:none;}
+  .btn.ghost:hover{border-color:var(--orange);color:var(--orange);transform:translateY(-2px);}
+  .btn.danger{background:transparent;border:1px solid var(--bad);color:var(--bad);box-shadow:none;}
+  .btn:disabled{opacity:.5;cursor:not-allowed;transform:none !important;}
+  .modeBtn{border:1.5px solid transparent !important;}
+  .modeBtn:not(.active){background:transparent !important;box-shadow:none !important;}
+  .modeBtn.active{background:linear-gradient(150deg,var(--orange2),var(--orange)) !important;color:#fff;border-color:var(--orange) !important;}
+
+  .keypair{display:flex;gap:10px;flex:1;flex-wrap:wrap;}
+  .keypair .filebox{flex:1;min-width:180px;}
+  .infogrid{text-align:left;margin-top:20px;display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+  .infogrid label{margin-bottom:2px;}
+  .infogrid .val{font-weight:800;font-size:13px;color:var(--ink);}
+
+  .skillbar{margin-bottom:14px;}
+  .skillbar .toprow{display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:5px;}
+  .skillbar .toprow .l{color:var(--text);font-weight:700;}
+  .skillbar .toprow .p{color:var(--text-dim);font-weight:800;}
+  .skillbar .track{height:8px;border-radius:99px;background:var(--border);overflow:hidden;}
+  .skillbar .track>div{height:100%;border-radius:99px;transition:width .5s ease;}
+
+  .statusicon{font-weight:900;}
+  .statusicon.ok{color:var(--good);}
+  .statusicon.bad{color:var(--bad);}
+  .backlink{cursor:pointer;color:var(--orange);font-size:12.5px;font-weight:800;display:inline-flex;align-items:center;gap:5px;margin-bottom:14px;}
+  .backlink:hover{text-decoration:underline;}
+  .previewcell{max-width:260px;white-space:normal;font-size:12px;color:var(--text-dim);}
+
+  table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  th{text-align:left;color:var(--text-dim);font-weight:800;padding:9px 10px;border-bottom:1.5px solid var(--border);white-space:nowrap;text-transform:uppercase;font-size:10.5px;letter-spacing:.04em;}
+  td{padding:9px 10px;border-bottom:1px solid var(--border);white-space:nowrap;color:var(--text);}
+  tr:last-child td{border-bottom:none;}
+  .resultRow{transition:.15s;border-radius:10px;}
+  .resultRow:hover{background:var(--orange-lt);}
+  .mockProjRow{cursor:pointer;transition:.15s;}
+  .mockProjRow:hover{background:var(--orange-lt);}
+
+  .pill{display:inline-block;padding:3px 11px;border-radius:99px;font-size:11px;font-weight:800;}
+  .pill.pass{background:var(--green-lt);color:var(--good);}
+  .pill.fail{background:rgba(255,59,92,.12);color:var(--bad);}
+  .pill.tag{background:var(--orange);color:#fff;position:absolute;bottom:14px;right:16px;font-weight:800;}
+
+  .modrow{display:flex;align-items:center;gap:10px;padding:11px;border:1px solid var(--border);border-radius:var(--radius-sm);margin-bottom:8px;background:var(--card-soft);}
+  .modrow .modname{width:90px;font-weight:900;font-size:12.5px;}
+  .modrow .modname.word{color:var(--blue-dk);} .modrow .modname.excel{color:var(--green);} .modrow .modname.ppt{color:var(--orange);} .modrow .modname.mock{color:var(--purple);} .modrow .modname.video{color:#ff3b5c;}
+
+  .stat{background:linear-gradient(160deg,#fff,var(--card-soft));border:1px solid var(--border);border-radius:18px;padding:18px;box-shadow:var(--shadow-float);transition:transform .2s ease;position:relative;overflow:hidden;}
+  .stat:hover{transform:translateY(-3px);}
+  .stat .v{font-size:27px;font-weight:900;color:var(--ink);letter-spacing:-.02em;}
+  .stat .l{font-size:11.5px;color:var(--text-dim);margin-top:3px;font-weight:700;}
+
+  .empty{color:var(--text-dim);font-size:13px;text-align:center;padding:30px 0;}
+  .scorebar{height:8px;border-radius:99px;background:var(--border);overflow:hidden;margin-top:4px;width:80px;display:inline-block;vertical-align:middle;}
+  .scorebar > div{height:100%;background:linear-gradient(90deg,var(--orange),var(--orange2));}
+
+  .toast{position:fixed;bottom:20px;right:20px;background:#fff;border:1.5px solid var(--border);padding:13px 18px;border-radius:var(--radius-sm);font-size:13px;font-weight:700;box-shadow:var(--shadow-float-hover);z-index:99;max-width:320px;animation:fadeInUp .3s ease both;color:var(--ink);}
+  .toast.err{border-color:var(--bad);color:var(--bad);}
+
+  .chartwrap{background:var(--card-soft);border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;}
+  .small{font-size:11.5px;color:var(--text-dim);font-weight:600;}
+  .flexend{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;}
+  .removeExam{cursor:pointer;color:var(--bad);font-size:11px;font-weight:800;}
+
+  details.notice{background:linear-gradient(135deg,#fff,var(--bg2));border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px 16px;margin-bottom:18px;font-size:12px;color:var(--text-dim);box-shadow:var(--shadow-float);}
+  details.notice summary{cursor:pointer;color:var(--ink);font-weight:800;}
+
+  @media(max-width:900px){
+    .shell{flex-direction:column;}
+    .sidebar{width:100%;position:static;padding:12px;}
+    nav.tabs{flex-direction:row;overflow-x:auto;}
+    .herobar{flex-direction:column;align-items:flex-start;}
+  }
+</style>
+</head>
+<body>
+<div class="grain"></div>
+<div class="bgblob b1"></div>
+<div class="bgblob b2"></div>
+<div class="bgblob b3"></div>
+<div class="shell">
+  <aside class="sidebar liquid-glass tech-nav">
+    <div class="scanline"></div>
+    <div class="sidebar-logo">
+      <div class="logo">M/S</div>
+      <div><h1>MOS AUTO-GRADE</h1><span>&gt; system.chấm_bài <i class="blink-dot"></i></span></div>
+    </div>
+    <nav class="tabs">
+      <button data-tab="exams" class="active"><span class="nav-idx">01</span><span class="nav-lbl">Đề thi</span><span class="nav-chevron">›</span></button>
+      <button data-tab="grade"><span class="nav-idx">02</span><span class="nav-lbl">Chấm bài</span><span class="nav-chevron">›</span></button>
+      <button data-tab="analytics"><span class="nav-idx">03</span><span class="nav-lbl">Soi điểm</span><span class="nav-chevron">›</span></button>
+    </nav>
+    <div class="sidebar-status"><span class="status-dot"></span>SYSTEM ONLINE <span class="status-ver">v2.4</span></div>
+  </aside>
+
+  <div class="app">
+  <header class="top"></header>
+
+  <div class="herobar">
+    <div class="herotext">
+      <div class="greet">Chào bạn 👋</div>
+      <h1>Hệ thống đang <span class="accentline">sẵn sàng chấm bài</span> cho bạn</h1>
+      <div class="herosub">Word · Excel · PowerPoint — auto chấm ngay trên trình duyệt, khỏi cài gì hết</div>
+    </div>
+    <div class="mos-badge">
+      <span class="sig-tag">auto ✦ chấm</span>
+      <div class="mos-title">MOS</div>
+      <div class="ic-row">
+        <div class="ic-chip word">W<span class="sub">WORD</span></div>
+        <div class="ic-chip excel">X<span class="sub">EXCEL</span></div>
+        <div class="ic-chip ppt">P<span class="sub">PPT</span></div>
+      </div>
+    </div>
+  </div>
+
+  <details class="notice">
+    <summary>Hoạt động sao, giới hạn gì — đọc lẹ trước khi táng file vào nha</summary>
+    <div style="margin-top:8px;line-height:1.6">
+      Mọi thứ chấm <b>ngay trên trình duyệt của bạn</b> — không có file nào bay lên server lạ hết, yên tâm mà dùng.<br>
+      • <b>Excel (.xlsx):</b> so kèo từng ô một (giá trị/công thức) giữa bài làm và đáp án — độ chuẩn cực cao.<br>
+      • <b>Word (.docx):</b> đọc nội dung rồi so độ giống (thuật toán Dice trên bigram) — chấm được phần nội dung, <u>chưa</u> soi được mấy cái định dạng xịn (căn lề, cột, watermark…).<br>
+      • <b>PowerPoint (.pptx):</b> lụm text từng slide rồi so như Word — chưa bắt được hiệu ứng, animation, transition nha.<br>
+      • <b>Video (.mp4/.webm) làm đáp án:</b> đáp án là 1 file video, bài làm là 1 file Word/Excel/PowerPoint. Hệ thống đọc chữ xuất hiện trên video ở nhiều mốc thời gian (OCR ngay trong trình duyệt), rồi so với nội dung file bài làm — <u>chưa</u> so được âm thanh/lời thoại, độ chính xác phụ thuộc chữ trên video có rõ hay không, và bước OCR có thể mất khoảng 1–2 phút.<br>
+      Nên điểm Word/PowerPoint/Video mang tính <b>ước lượng theo nội dung/hình ảnh</b> thôi, dùng để xếp hạng/lọc nhanh thì auto ngon; còn thi thiệt thì nên soi lại bằng mắt mấy tiêu chí định dạng quan trọng nữa. Đề thi &amp; kết quả được lưu lại trên trình duyệt này, mở lại vẫn còn, khỏi làm lại từ đầu. Riêng phần Video chỉ dùng được ở chế độ "Tải trực tiếp" và "Mock test nhiều Project" (không lưu được vào "Đề thi đã lưu" vì file video thường quá nặng để lưu trong trình duyệt).
+    </div>
+  </details>
+
+  <!-- TAB: EXAMS -->
+  <div class="canvas">
+  <section id="tab-exams">
+    <div class="card">
+      <h2><span class="icobadge" style="background:var(--ic3)">📝</span>Tạo đề thi mới</h2>
+      <div class="sub">Đề thi max 3 phần (Word / Excel / PowerPoint). Quăng file đáp án chuẩn vào từng phần muốn auto chấm nha.</div>
+      <div class="grid cols-2">
+        <div>
+          <label>Tên đề thi</label>
+          <input type="text" id="examName" placeholder="VD: MOS Word Associate — Đợt thi tháng 8">
+        </div>
+        <div>
+          <label>Điểm qua môn (thang 1000, chuẩn MOS)</label>
+          <input type="number" id="examPass" value="700" min="0" max="1000">
+        </div>
+      </div>
+      <div style="margin-top:14px">
+        <div class="modrow">
+          <div class="modname word">Word</div>
+          <div class="filebox" style="flex:1"><input type="file" id="key-word" accept=".docx"><span class="name" id="key-word-name">Thả file đáp án .docx vào đây (không bắt buộc)</span></div>
+        </div>
+        <div class="modrow">
+          <div class="modname excel">Excel</div>
+          <div class="filebox" style="flex:1"><input type="file" id="key-excel" accept=".xlsx"><span class="name" id="key-excel-name">Thả file đáp án .xlsx vào đây (không bắt buộc)</span></div>
+        </div>
+        <div class="modrow">
+          <div class="modname ppt">PowerPoint</div>
+          <div class="filebox" style="flex:1"><input type="file" id="key-ppt" accept=".pptx"><span class="name" id="key-ppt-name">Thả file đáp án .pptx vào đây (không bắt buộc)</span></div>
+        </div>
+      </div>
+      <div class="flexend"><button class="btn" id="btnCreateExam">+ Chốt đề thi</button></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="icobadge" style="background:var(--ic1)">📂</span>Danh sách đề thi</h2>
+      <div id="examList"><div class="empty">Chưa có đề thi nào.</div></div>
+    </div>
+  </section>
+
+  <!-- TAB: GRADE -->
+  <section id="tab-grade" style="display:none">
+    <div class="card">
+      <h2><span class="icobadge" style="background:var(--ic6)">⚡</span>Nộp bài &amp; chấm điểm tự động</h2>
+      <div class="sub">Tải lên file đáp án và bài làm cần chấm — hệ thống tự đối chiếu và ra điểm ngay.</div>
+
+      <div class="liquid-glass" style="display:inline-flex;gap:4px;flex-wrap:wrap;padding:5px;border-radius:99px;margin-bottom:16px">
+        <button type="button" class="btn ghost modeBtn active" data-mode="direct" style="padding:7px 14px">Tải đáp án + bài làm trực tiếp</button>
+        <button type="button" class="btn ghost modeBtn" data-mode="saved" style="padding:7px 14px">Dùng đề thi đã lưu</button>
+        <button type="button" class="btn ghost modeBtn" data-mode="mock" style="padding:7px 14px">Mock test nhiều Project</button>
+      </div>
+
+      <div class="grid cols-3" id="gradeMetaFields" style="max-width:320px;grid-template-columns:1fr"></div>
+
+      <div id="submitModules" style="margin-top:14px"></div>
+      <div class="flexend">
+        <button class="btn ghost" id="btnClearGrade">Xoá form</button>
+        <button class="btn" id="btnGrade">Chấm điểm</button>
+      </div>
+    </div>
+    <div class="card" id="gradeResultCard" style="display:none">
+      <h2><span class="icobadge" style="background:var(--ic5)">🏆</span>Kết quả chấm</h2>
+      <div id="gradeResult"></div>
+    </div>
+  </section>
+
+  <!-- TAB: ANALYTICS -->
+  <section id="tab-analytics" style="display:none">
+    <div id="analyticsList">
+      <div class="grid cols-3" id="statCards"></div>
+      <div class="grid cols-2" style="margin-top:16px">
+        <div class="card"><h2><span class="icobadge" style="background:var(--ic1)">📊</span>Điểm trung bình theo phần thi</h2><div class="chartwrap"><canvas id="chartByModule" height="220"></canvas></div></div>
+        <div class="card"><h2><span class="icobadge" style="background:var(--ic3)">📈</span>Phân bố điểm tổng</h2><div class="chartwrap"><canvas id="chartDist" height="220"></canvas></div></div>
+      </div>
+      <div class="card">
+        <h2><span class="icobadge" style="background:var(--ic6)">📋</span>Toàn bộ kết quả</h2>
+        <div class="sub">Bấm vào một dòng để xem phân tích chi tiết.</div>
+        <div style="overflow-x:auto" id="resultsTableWrap"><div class="empty">Chưa có kết quả nào được chấm.</div></div>
+      </div>
+    </div>
+    <div id="analyticsDetail" style="display:none"></div>
+  </section>
+  </div>
+  </div>
+</div>
+
+<script>
+/* ---------------- storage helpers ---------------- */
+async function storeGet(key){ try{ const r = await window.storage.get(key,false); return r? JSON.parse(r.value): null; }catch(e){ return null; } }
+async function storeSet(key,val){ try{ await window.storage.set(key, JSON.stringify(val), false); }catch(e){ console.warn('storage set failed',e); } }
+
+function toast(msg, isErr){
+  const t=document.createElement('div'); t.className='toast'+(isErr?' err':''); t.textContent=msg;
+  document.body.appendChild(t); setTimeout(()=>t.remove(),3800);
+}
+function uid(){ return Math.random().toString(36).slice(2,10)+Date.now().toString(36); }
+function escapeHtml(s){
+  return String(s===undefined||s===null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function ab2b64(buf){ let bin=''; const bytes=new Uint8Array(buf); const chunk=0x8000;
+  for(let i=0;i<bytes.length;i+=chunk){ bin+=String.fromCharCode.apply(null, bytes.subarray(i,i+chunk)); }
+  return btoa(bin);
+}
+function b642ab(b64){ const bin=atob(b64); const bytes=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i); return bytes.buffer; }
+
+function parseIntOr(val, fallback){
+  const n = parseInt(val, 10);
+  return Number.isNaN(n) ? fallback : n;
+}
+
+/* ---------------- app state ---------------- */
+let exams = [];   // {id,name,pass,modules:{word:{fileName,data(b64)}, excel:{...}, ppt:{...}}}
+let results = []; // {id,examId,examName,student,date,modules:{word:score,...},total,pass}
+
+/* ---------------- PPTX zip+xml text extraction (manual, no jszip) ---------------- */
+function readUInt16LE(dv,o){ return dv.getUint16(o,true); }
+function readUInt32LE(dv,o){ return dv.getUint32(o,true); }
+
+function parseZipEntries(arrayBuffer){
+  const bytes = new Uint8Array(arrayBuffer);
+  const dv = new DataView(arrayBuffer);
+  // find End Of Central Directory signature 0x06054b50, scanning from the end
+  let eocd = -1;
+  const maxBack = Math.min(bytes.length, 65557);
+  for(let i=bytes.length-22; i>=bytes.length-maxBack; i--){
+    if(i<0) break;
+    if(dv.getUint32(i,true) === 0x06054b50){ eocd = i; break; }
+  }
+  if(eocd === -1) throw new Error('Không đọc được cấu trúc file .pptx (không tìm thấy EOCD)');
+  const numEntries = readUInt16LE(dv, eocd+10);
+  let cdOffset = readUInt32LE(dv, eocd+16);
+  const entries = {};
+  let ptr = cdOffset;
+  for(let i=0;i<numEntries;i++){
+    const sig = readUInt32LE(dv, ptr);
+    if(sig !== 0x02014b50) break;
+    const compMethod = readUInt16LE(dv, ptr+10);
+    const compSize = readUInt32LE(dv, ptr+20);
+    const fnLen = readUInt16LE(dv, ptr+28);
+    const extraLen = readUInt16LE(dv, ptr+30);
+    const commentLen = readUInt16LE(dv, ptr+32);
+    const localOffset = readUInt32LE(dv, ptr+42);
+    const nameBytes = bytes.subarray(ptr+46, ptr+46+fnLen);
+    const fileName = new TextDecoder('utf-8').decode(nameBytes);
+    entries[fileName] = { compMethod, compSize, localOffset };
+    ptr += 46 + fnLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+function extractZipFile(arrayBuffer, entry){
+  const dv = new DataView(arrayBuffer);
+  const bytes = new Uint8Array(arrayBuffer);
+  const lo = entry.localOffset;
+  const fnLen = readUInt16LE(dv, lo+26);
+  const extraLen = readUInt16LE(dv, lo+28);
+  const dataStart = lo + 30 + fnLen + extraLen;
+  const raw = bytes.subarray(dataStart, dataStart + entry.compSize);
+  if(entry.compMethod === 0) return raw;
+  if(entry.compMethod === 8) return pako.inflateRaw(raw);
+  throw new Error('Định dạng nén không hỗ trợ trong .pptx (method '+entry.compMethod+')');
+}
+
+function xmlDecode(s){
+  return s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'");
+}
+
+async function extractPptxSlides(arrayBuffer){
+  const entries = parseZipEntries(arrayBuffer);
+  const slideNames = Object.keys(entries)
+    .filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n))
+    .sort((a,b)=>{
+      const na = parseInt(a.match(/slide(\d+)\.xml/)[1]);
+      const nb = parseInt(b.match(/slide(\d+)\.xml/)[1]);
+      return na-nb;
+    });
+  const decoder = new TextDecoder('utf-8');
+  const slides = slideNames.map(name=>{
+    const bytes = extractZipFile(arrayBuffer, entries[name]);
+    const xml = decoder.decode(bytes);
+    const texts = [];
+    const re = /<a:t[^>]*>([^<]*)<\/a:t>/g;
+    let m;
+    while((m = re.exec(xml)) !== null){ texts.push(xmlDecode(m[1])); }
+    return texts.join(' ').replace(/\s+/g,' ').trim();
+  });
+  return slides;
+}
+
+/* ---------------- text similarity (Dice coefficient on bigrams) ---------------- */
+function normText(s){ return (s||'').toLowerCase().replace(/\s+/g,' ').trim(); }
+function bigrams(s){
+  const arr=[]; for(let i=0;i<s.length-1;i++) arr.push(s.substr(i,2));
+  return arr;
+}
+function diceCoefficient(a,b){
+  a = normText(a); b = normText(b);
+  if(!a && !b) return 1;
+  if(!a || !b) return 0;
+  const ba = bigrams(a), bb = bigrams(b).slice();
+  let matches = 0;
+  for(const g of ba){
+    const idx = bb.indexOf(g);
+    if(idx !== -1){ matches++; bb.splice(idx,1); }
+  }
+  return (2*matches) / (ba.length + bigrams(b).length || 1);
+}
+
+/* ---------------- readers ---------------- */
+function readFileAsArrayBuffer(file){
+  return new Promise((res,rej)=>{
+    const r = new FileReader();
+    r.onload = ()=>res(r.result);
+    r.onerror = ()=>rej(new Error('Không đọc được file'));
+    r.readAsArrayBuffer(file);
+  });
+}
+
+const MOD_EXT = { word: '.docx', excel: '.xlsx', ppt: '.pptx', video: ['.mp4','.webm'] };
+function assertFileType(file, modKey, roleLabel){
+  const ext = MOD_EXT[modKey];
+  const allowed = Array.isArray(ext) ? ext : [ext];
+  const name = file.name.toLowerCase();
+  if(!allowed.some(e=>name.endsWith(e))){
+    throw new Error(`File ${roleLabel} của phần ${moduleLabel(modKey)} phải là ${allowed.join(' hoặc ')} (bạn đang chọn "${file.name}")`);
+  }
+}
+
+async function extractDocxText(arrayBuffer){
+  const result = await mammoth.extractRawText({arrayBuffer});
+  return result.value || '';
+}
+
+function extractXlsxCells(arrayBuffer){
+  const wb = XLSX.read(arrayBuffer, {type:'array', cellFormula:true});
+  const sheets = {};
+  wb.SheetNames.forEach(name=>{
+    const ws = wb.Sheets[name];
+    const cells = {};
+    Object.keys(ws).forEach(ref=>{
+      if(ref[0]==='!') return;
+      const cell = ws[ref];
+      let v = cell.v;
+      if(typeof v === 'number') v = Math.round(v*10000)/10000;
+      if(typeof v === 'string') v = v.trim();
+      cells[ref] = { v, f: cell.f || null };
+    });
+    sheets[name] = cells;
+  });
+  return sheets;
+}
+
+/* ---------------- grading ---------------- */
+function compareExcel(keySheets, subSheets){
+  let total=0, matched=0;
+  const sheetBreakdown = [];
+  const mismatches = [];
+  Object.keys(keySheets).forEach(sheetName=>{
+    const kCells = keySheets[sheetName];
+    const sCells = subSheets[sheetName] || {};
+    let sTotal=0, sMatched=0;
+    Object.keys(kCells).forEach(ref=>{
+      total++; sTotal++;
+      const kc = kCells[ref], sc = sCells[ref];
+      const kv = kc ? kc.v : undefined, sv = sc ? sc.v : undefined;
+      let ok = false;
+      // compare by computed/displayed value (not formula text) — a student can reach
+      // the right answer with a different but equivalent formula
+      if(kv !== undefined && sv !== undefined){
+        if(typeof kv === 'number' && typeof sv === 'number'){ ok = Math.abs(kv-sv) < 0.001; }
+        else { ok = String(kv).toLowerCase() === String(sv).toLowerCase(); }
+      }
+      if(ok){ matched++; sMatched++; }
+      else if(mismatches.length < 60){ mismatches.push({ sheet: sheetName, ref, expected: kv===undefined?'':kv, actual: sv===undefined?'(trống)':sv }); }
+    });
+    sheetBreakdown.push({ label: sheetName, pct: sTotal? sMatched/sTotal : 0, matched: sMatched, total: sTotal });
+  });
+  const pct = total===0 ? 0 : matched/total;
+  return { pct, matched, total, sheetBreakdown, mismatches };
+}
+
+function splitParagraphs(t){
+  // split into paragraphs BEFORE normalizing whitespace — normalizing first collapses
+  // the newlines that mark paragraph breaks, which silently broke paragraph-level detail
+  let paras = (t||'').split(/\r?\n+/).map(s=>s.trim()).filter(s=>s.length>3);
+  if(paras.length <= 1){
+    // fallback for docs with no real paragraph breaks: split by sentence instead
+    paras = normText(t).split(/(?<=[.!?])\s+/).map(s=>s.trim()).filter(s=>s.length>3);
+  }
+  return paras;
+}
+
+function compareTextModule(keyText, subText){
+  const pct = diceCoefficient(keyText, subText);
+  const keyParas = splitParagraphs(keyText).slice(0,40);
+  const subParas = splitParagraphs(subText);
+  const items = keyParas.map((kp,i)=>{
+    // find best matching submission paragraph nearby for a fairer per-item score
+    let best = subParas[i] || '';
+    let bestScore = diceCoefficient(kp, best);
+    for(let j=Math.max(0,i-2); j<Math.min(subParas.length,i+3); j++){
+      const s = diceCoefficient(kp, subParas[j]);
+      if(s > bestScore){ bestScore = s; best = subParas[j]; }
+    }
+    return { label: 'Đoạn '+(i+1), keyPreview: kp.slice(0,140), subPreview: best.slice(0,140), pct: bestScore };
+  });
+  return { pct, items };
+}
+
+function comparePptx(keySlides, subSlides){
+  const n = keySlides.length || 1;
+  let sum = 0;
+  const items = keySlides.map((ks,i)=>{
+    const ss = subSlides[i] || '';
+    const s = diceCoefficient(ks, ss);
+    sum += s;
+    return { label: 'Slide '+(i+1), keyPreview: ks.slice(0,140), subPreview: ss.slice(0,140), pct: s };
+  });
+  let pct = sum / n;
+  if(subSlides.length !== keySlides.length){
+    const diff = Math.abs(subSlides.length - keySlides.length);
+    pct = Math.max(0, pct - diff*0.03);
+  }
+  return { pct, slideCountKey: keySlides.length, slideCountSub: subSlides.length, items };
+}
+
+/* ---------------- video: đáp án là video, bài làm là Word/Excel/PowerPoint ---------------- */
+/* Đọc chữ xuất hiện trên video (OCR từng khung hình lấy mẫu) rồi so với nội dung file bài làm. */
+function formatTime(t){
+  if(t===null || t===undefined || isNaN(t)) return '?:??';
+  const m = Math.floor(t/60), s = Math.floor(t%60);
+  return `${m}:${String(s).padStart(2,'0')}`;
+}
+
+function driveLinkToDirectUrl(link){
+  if(!link) return null;
+  const patterns = [
+    /\/file\/d\/([a-zA-Z0-9_-]{10,})/,
+    /[?&]id=([a-zA-Z0-9_-]{10,})/,
+    /\/d\/([a-zA-Z0-9_-]{10,})/
+  ];
+  for(const re of patterns){
+    const m = link.match(re);
+    // "export=view" serves the file inline (needed for a <video> tag to parse it);
+    // "export=download" forces an attachment response that the video element can't read.
+    if(m && m[1]) return `https://drive.google.com/uc?export=view&id=${m[1]}`;
+  }
+  return null;
+}
+
+function loadVideoSource(source){
+  return new Promise((resolve,reject)=>{
+    const video = document.createElement('video');
+    video.preload = 'auto';
+    video.muted = true;
+    video.playsInline = true;
+    const isFile = source instanceof File;
+    let objectUrl = null;
+    let settled = false;
+    let timer = null;
+    const finish = (fn) => { if(settled) return; settled = true; if(timer) clearTimeout(timer); fn(); };
+    if(isFile){
+      objectUrl = URL.createObjectURL(source);
+      video.src = objectUrl;
+    } else {
+      // Deliberately NOT setting crossOrigin here: Google Drive does not send
+      // permissive CORS headers, so requesting CORS mode makes the browser refuse
+      // to load the video at all. Loading without CORS still lets the video play
+      // and seek normally — only per-pixel canvas reads get blocked later, which
+      // we catch separately with a clear message at OCR time.
+      video.src = source;
+    }
+    video.onloadedmetadata = () => finish(() => resolve({video, objectUrl}));
+    video.onerror = () => finish(() => {
+      const code = video.error && video.error.code;
+      if(isFile){
+        let msg;
+        if(code === 4){
+          msg = `Trình duyệt không giải mã được video "${source.name}" — file .mp4 có thể được nén bằng codec H.265/HEVC (thường gặp ở video quay từ điện thoại) mà Chrome không hỗ trợ phát. Hãy xuất/convert lại video sang codec H.264 (AVC) + AAC, hoặc dùng định dạng .webm (VP9), rồi tải lại.`;
+        } else if(code === 3){
+          msg = `File "${source.name}" bị lỗi trong quá trình giải mã (có thể file bị hỏng hoặc tải chưa xong). Hãy thử tải/copy lại file rồi upload lại.`;
+        } else if(code === 2){
+          msg = `Lỗi mạng khi đọc file "${source.name}". Hãy thử tải lại trang và upload lại file.`;
+        } else {
+          msg = `Không đọc được video "${source.name}" (định dạng có thể không được trình duyệt hỗ trợ). Hãy thử đổi video sang .mp4 (H.264/AAC) hoặc .webm rồi tải lại.`;
+        }
+        reject(new Error(msg));
+      } else {
+        reject(new Error(`Không tải được video từ link Google Drive. Hãy kiểm tra link đã ở chế độ chia sẻ "Bất kỳ ai có link" chưa — nếu vẫn lỗi, hãy tải video về máy rồi upload trực tiếp thay vì dùng link.`));
+      }
+    });
+    if(!isFile){
+      timer = setTimeout(() => finish(() => reject(new Error(
+        `Link Google Drive tải quá lâu hoặc không phản hồi (có thể Drive đang chặn tải trực tiếp với video này). Hãy tải video về máy rồi upload trực tiếp thay vì dùng link.`
+      ))), 20000);
+    }
+  });
+}
+function seekVideo(video, t){
+  return new Promise((resolve)=>{
+    function onSeeked(){ video.removeEventListener('seeked', onSeeked); resolve(); }
+    video.addEventListener('seeked', onSeeked);
+    video.currentTime = t;
+  });
+}
+
+async function ocrCanvasText(canvas){
+  try{
+    const { data } = await Tesseract.recognize(canvas, 'eng', { logger: () => {} });
+    return (data && data.text) ? data.text.trim() : '';
+  }catch(err){
+    return '';
+  }
+}
+
+async function extractVideoKeyFrames(source, n){
+  const {video, objectUrl} = await loadVideoSource(source);
+  const duration = video.duration || 0;
+  if(!duration || !isFinite(duration)){
+    if(objectUrl) URL.revokeObjectURL(objectUrl);
+    throw new Error('Không xác định được thời lượng video.');
+  }
+  const ocrCanvas = document.createElement('canvas');
+  ocrCanvas.width = 640; ocrCanvas.height = 360;
+  const octx = ocrCanvas.getContext('2d');
+  const thumbCanvas = document.createElement('canvas');
+  thumbCanvas.width = 120; thumbCanvas.height = 68;
+  const tctx = thumbCanvas.getContext('2d');
+  const frames = [];
+  for(let i=0;i<n;i++){
+    const t = Math.min(Math.max(duration - 0.08, 0), (duration * (i + 0.5)) / n);
+    await seekVideo(video, t);
+    octx.drawImage(video, 0, 0, 640, 360);
+    tctx.drawImage(video, 0, 0, 120, 68);
+    let thumb;
+    try{
+      thumb = thumbCanvas.toDataURL('image/jpeg', 0.6);
+    }catch(err){
+      if(objectUrl) URL.revokeObjectURL(objectUrl);
+      throw new Error('Trình duyệt chặn đọc nội dung video từ link Google Drive này (giới hạn bảo mật CORS). Hãy tải video về máy rồi upload trực tiếp file thay vì dùng link.');
+    }
+    const text = await ocrCanvasText(ocrCanvas);
+    frames.push({ time: t, text, thumb });
+  }
+  if(objectUrl) URL.revokeObjectURL(objectUrl);
+  return { duration, frames };
+}
+
+/* Tách nội dung file bài làm (Word/Excel/PowerPoint) thành các đoạn để so với chữ đọc được từ video */
+async function extractDocChunksForVideoCompare(subAb, subExt){
+  if(subExt === '.xlsx'){
+    const sheets = extractXlsxCells(subAb);
+    const chunks = [];
+    Object.keys(sheets).forEach(sn=>{
+      const vals = Object.keys(sheets[sn])
+        .map(ref=>sheets[sn][ref])
+        .filter(v=>v!==undefined && v!==null && String(v).trim()!=='');
+      if(vals.length) chunks.push(vals.map(String).join(' '));
+    });
+    return chunks;
+  }
+  if(subExt === '.pptx'){
+    return await extractPptxSlides(subAb);
+  }
+  const text = await extractDocxText(subAb);
+  return splitParagraphs(text);
+}
+
+async function gradeVideoVsDocument(keySource, subFile, subExt, sampleCount){
+  const N = sampleCount || 6;
+  const keyData = await extractVideoKeyFrames(keySource, N);
+  const subAb = await readFileAsArrayBuffer(subFile);
+  const chunks = await extractDocChunksForVideoCompare(subAb, subExt);
+  const items = keyData.frames.map(f=>{
+    const hasOcrText = f.text && f.text.replace(/\s+/g,'').length >= 3;
+    let best = '', bestScore = 0;
+    if(hasOcrText){
+      chunks.forEach(c=>{
+        const s = diceCoefficient(f.text, c);
+        if(s > bestScore){ bestScore = s; best = c; }
+      });
+    }
+    return {
+      label: 'Mốc '+formatTime(f.time),
+      pct: hasOcrText ? bestScore : 0,
+      note: hasOcrText
+        ? `Đọc được chữ trong video, khớp với bài làm ${(bestScore*100).toFixed(1)}%`
+        : 'Không đọc rõ được chữ trong video tại mốc này',
+      keyThumb: f.thumb,
+      keyPreview: hasOcrText ? f.text.slice(0,140) : '(không đọc được chữ)',
+      subPreview: best ? best.slice(0,140) : '(không có đoạn tương ứng trong bài làm)',
+    };
+  });
+  const pct = items.length ? items.reduce((a,it)=>a+it.pct,0) / items.length : 0;
+  return { items, pct, chunkCount: chunks.length };
+}
+
+
+/* ---------------- mock test: multi-project grading (each project = 1 separate file) ---------------- */
+const MOCK_EXTS = ['.docx','.xlsx','.pptx','.mp4','.webm'];
+function extOfName(name){ const n=name.toLowerCase(); return MOCK_EXTS.find(e=>n.endsWith(e)) || null; }
+function numOfName(name){ const m = name.match(/(\d+)/); return m ? parseInt(m[1],10) : null; }
+function naturalSortFiles(files){
+  return [...files].sort((a,b)=> a.name.localeCompare(b.name, 'vi', {numeric:true, sensitivity:'base'}));
+}
+
+async function gradeMockTestFiles(keyFilesRaw, subFilesRaw){
+  const kFiles = keyFilesRaw.filter(f=>extOfName(f.name));
+  const sFiles = subFilesRaw.filter(f=>extOfName(f.name));
+  if(kFiles.length===0) throw new Error('Không có file đáp án hợp lệ (.docx / .xlsx / .pptx / .mp4 / .webm) nào được chọn.');
+  if(sFiles.length===0) throw new Error('Không có file bài làm hợp lệ (.docx / .xlsx / .pptx / .mp4 / .webm) nào được chọn.');
+
+  const kNums = kFiles.map(f=>numOfName(f.name));
+  const useNumberMatch = kNums.every(n=>n!==null) && new Set(kNums).size === kNums.length;
+
+  let pairs;
+  if(useNumberMatch){
+    const sByNum = new Map();
+    sFiles.forEach(f=>{ const n=numOfName(f.name); if(n!==null && !sByNum.has(n)) sByNum.set(n,f); });
+    pairs = kFiles.map((f,i)=>({num:kNums[i], key:f, sub: sByNum.get(kNums[i]) || null}))
+                  .sort((a,b)=>a.num-b.num);
+  } else {
+    const kSorted = naturalSortFiles(kFiles);
+    const sSorted = naturalSortFiles(sFiles);
+    pairs = kSorted.map((f,i)=>({num:i+1, key:f, sub: sSorted[i] || null}));
+  }
+
+  const items = [];
+  for(let i=0;i<pairs.length;i++){
+    const {key, sub} = pairs[i];
+    const label = `Project ${i+1} (${key.name})`;
+    if(!sub){ items.push({ label, pct:0, note:'Không tìm thấy bài làm tương ứng' }); continue; }
+    const kExt = extOfName(key.name), sExt = extOfName(sub.name);
+    const isVideoKey = kExt === '.mp4' || kExt === '.webm';
+    const isDocSub = sExt === '.docx' || sExt === '.xlsx' || sExt === '.pptx';
+    if(isVideoKey){
+      if(!isDocSub){ items.push({ label, pct:0, note:`Đáp án là video nên bài làm phải là Word/Excel/PowerPoint (đang chọn ${sExt})` }); continue; }
+    } else if(kExt !== sExt){
+      items.push({ label, pct:0, note:`Loại file không khớp (đáp án ${kExt}, bài làm ${sExt})` }); continue;
+    }
+    try{
+      if(isVideoKey){
+        const r = await gradeVideoVsDocument(key, sub, sExt, 5);
+        const pct = r.pct;
+        const note = `Khớp nội dung trung bình ${(pct*100).toFixed(1)}% qua ${r.items.length} mốc thời gian video — bài làm: ${sub.name}`;
+        items.push({ label, pct, note, subBreakdown: { type:'video', items:r.items } });
+        continue;
+      }
+      const keyAb = await readFileAsArrayBuffer(key);
+      const subAb = await readFileAsArrayBuffer(sub);
+      let pct, note, subBreakdown;
+      if(kExt === '.xlsx'){
+        const r = compareExcel(extractXlsxCells(keyAb), extractXlsxCells(subAb));
+        pct = r.pct; note = `${r.matched}/${r.total} ô khớp đáp án — bài làm: ${sub.name}`;
+        subBreakdown = { type:'excel', matched:r.matched, total:r.total, mismatches:r.mismatches };
+      } else if(kExt === '.pptx'){
+        const r = comparePptx(await extractPptxSlides(keyAb), await extractPptxSlides(subAb));
+        pct = r.pct; note = `${r.slideCountSub}/${r.slideCountKey} slide, khớp nội dung ${(r.pct*100).toFixed(1)}% — bài làm: ${sub.name}`;
+        subBreakdown = { type:'ppt', items:r.items.slice(0,60) };
+      } else {
+        const kt = await extractDocxText(keyAb), st = await extractDocxText(subAb);
+        const r = compareTextModule(kt, st);
+        pct = r.pct; note = `Độ khớp nội dung ${(pct*100).toFixed(1)}% — bài làm: ${sub.name}`;
+        subBreakdown = { type:'word', items:r.items.slice(0,60) };
+      }
+      items.push({ label, pct, note, subBreakdown });
+    }catch(err){
+      items.push({ label, pct:0, note:'Lỗi khi đọc file: '+err.message });
+    }
+  }
+  const pct = items.length ? items.reduce((a,it)=>a+it.pct,0)/items.length : 0;
+  return { items, pct };
+}
+
+
+/* ---------------- UI: tabs ---------------- */
+document.querySelectorAll('nav.tabs button').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    ['exams','grade','analytics'].forEach(t=>{
+      const sec = document.getElementById('tab-'+t);
+      sec.style.display = (t===btn.dataset.tab)?'':'none';
+    });
+    const activeSec = document.getElementById('tab-'+btn.dataset.tab);
+    activeSec.style.animation = 'none';
+    void activeSec.offsetWidth;
+    activeSec.style.animation = '';
+    if(btn.dataset.tab === 'analytics'){
+      document.getElementById('analyticsDetail').style.display='none';
+      document.getElementById('analyticsList').style.display='';
+      renderAnalytics();
+    }
+    if(btn.dataset.tab === 'grade'){
+      if(gradeMode === 'saved') renderExamSelect();
+    }
+  });
+});
+
+/* ripple click effect on buttons */
+document.addEventListener('click', e=>{
+  const btn = e.target.closest('.btn');
+  if(!btn) return;
+  const old = btn.querySelector('.ripple');
+  if(old) old.remove();
+  const ripple = document.createElement('span');
+  ripple.className = 'ripple';
+  const rect = btn.getBoundingClientRect();
+  ripple.style.left = (e.clientX - rect.left) + 'px';
+  ripple.style.top = (e.clientY - rect.top) + 'px';
+  btn.appendChild(ripple);
+  setTimeout(()=>ripple.remove(), 650);
+});
+
+/* count-up animation for score/stat numbers */
+function animateCountUp(el, target, duration){
+  if(!el) return;
+  duration = duration || 900;
+  const t0 = performance.now();
+  function step(now){
+    const p = Math.min(1, (now - t0) / duration);
+    const eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = Math.round(target * eased);
+    if(p < 1) requestAnimationFrame(step);
+    else el.textContent = target;
+  }
+  requestAnimationFrame(step);
+}
+
+/* small confetti burst near an element, used to celebrate a passing score */
+function fireConfetti(originEl){
+  if(!originEl) return;
+  const colors = ['#ff5b1f','#ff8a3d','#39ff8a','#0ea5c4','#7a5cff','#ffd75e'];
+  const rect = originEl.getBoundingClientRect();
+  const cx = rect.left + rect.width/2, cy = rect.top + rect.height/2;
+  for(let i=0;i<26;i++){
+    const p = document.createElement('div');
+    p.className = 'confetti-piece';
+    const angle = Math.random()*Math.PI*2;
+    const dist = 70 + Math.random()*150;
+    const dx = Math.cos(angle)*dist, dy = Math.sin(angle)*dist - 50;
+    p.style.setProperty('--dx', dx+'px');
+    p.style.setProperty('--dy', dy+'px');
+    p.style.setProperty('--rot', (Math.random()*720-360)+'deg');
+    p.style.left = cx+'px'; p.style.top = cy+'px';
+    p.style.background = colors[Math.floor(Math.random()*colors.length)];
+    p.style.animationDelay = (Math.random()*0.15)+'s';
+    document.body.appendChild(p);
+    setTimeout(()=>p.remove(), 1500);
+  }
+}
+
+/* file pickers show name */
+['word','excel','ppt'].forEach(m=>{
+  document.getElementById('key-'+m).addEventListener('change', (e)=>{
+    const f = e.target.files[0];
+    document.getElementById('key-'+m+'-name').textContent = f ? f.name : 'Chọn file đáp án';
+  });
+});
+
+/* ---------------- create exam ---------------- */
+document.getElementById('btnCreateExam').addEventListener('click', async ()=>{
+  const name = document.getElementById('examName').value.trim();
+  const pass = parseIntOr(document.getElementById('examPass').value, 700);
+  if(!name){ toast('Vui lòng nhập tên đề thi', true); return; }
+  const modules = {};
+  const specs = [
+    {key:'word', input:'key-word', ext:'.docx'},
+    {key:'excel', input:'key-excel', ext:'.xlsx'},
+    {key:'ppt', input:'key-ppt', ext:'.pptx'}
+  ];
+  let any=false;
+  for(const s of specs){
+    const f = document.getElementById(s.input).files[0];
+    if(f){
+      try{ assertFileType(f, s.key, 'đáp án'); }catch(err){ toast(err.message, true); return; }
+      any=true;
+      const ab = await readFileAsArrayBuffer(f);
+      modules[s.key] = { fileName: f.name, data: ab2b64(ab) };
+    }
+  }
+  if(!any){ toast('Hãy tải lên ít nhất 1 file đáp án', true); return; }
+  const exam = { id: uid(), name, pass, modules };
+  exams.push(exam);
+  await storeSet('exams', exams);
+  toast('Đã tạo đề thi "'+name+'"');
+  document.getElementById('examName').value='';
+  specs.forEach(s=>{ document.getElementById(s.input).value=''; document.getElementById(s.input+'-name').textContent='Chọn file đáp án'; });
+  renderExamList();
+});
+
+function moduleLabel(k){ return k==='word'?'Word':k==='excel'?'Excel':k==='ppt'?'PowerPoint':k==='video'?'Video':'Mock Test'; }
+function moduleClass(k){ return k==='word'?'word':k==='excel'?'excel':k==='ppt'?'ppt':k==='video'?'video':'mock'; }
+
+function renderExamList(){
+  const wrap = document.getElementById('examList');
+  if(exams.length===0){ wrap.innerHTML = '<div class="empty">Chưa có đề thi nào.</div>'; return; }
+  wrap.innerHTML = exams.map(ex=>{
+    const mods = Object.keys(ex.modules).map(k=>`<span class="pill pass" style="margin-right:6px">${moduleLabel(k)}: ${escapeHtml(ex.modules[k].fileName)}</span>`).join('');
+    return `<div style="padding:12px 0;border-bottom:1px solid rgba(107,114,144,.18)">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div><b>${escapeHtml(ex.name)}</b> <span class="small">— điểm đạt ${ex.pass}/1000</span></div>
+        <span class="removeExam" data-id="${ex.id}">Xoá</span>
+      </div>
+      <div style="margin-top:6px">${mods}</div>
+    </div>`;
+  }).join('');
+  wrap.querySelectorAll('.removeExam').forEach(el=>{
+    el.addEventListener('click', async ()=>{
+      exams = exams.filter(e=>e.id !== el.dataset.id);
+      await storeSet('exams', exams);
+      renderExamList();
+      toast('Đã xoá đề thi');
+    });
+  });
+}
+
+/* ---------------- grade tab ---------------- */
+let gradeMode = 'direct'; // 'direct' = tải đáp án + bài làm trực tiếp | 'saved' = dùng đề thi đã lưu
+
+function renderExamSelect(){
+  const sel = document.getElementById('examSelect');
+  if(!sel) return;
+  sel.innerHTML = '<option value="">— chọn đề thi —</option>' + exams.map(ex=>`<option value="${ex.id}">${escapeHtml(ex.name)}</option>`).join('');
+}
+
+function renderGradeMetaFields(){
+  const wrap = document.getElementById('gradeMetaFields');
+  if(gradeMode === 'direct'){
+    wrap.innerHTML = `
+      <div><label>Điểm đạt (thang 1000)</label><input type="number" id="quickPass" value="700" min="0" max="1000"></div>
+    `;
+  } else if(gradeMode === 'saved'){
+    wrap.innerHTML = `
+      <div><label>Chọn đề thi</label><select id="examSelect"><option value="">— chọn đề thi —</option></select></div>
+    `;
+    renderExamSelect();
+    document.getElementById('examSelect').addEventListener('change', renderSavedModules);
+  } else if(gradeMode === 'mock'){
+    wrap.innerHTML = `
+      <div><label>Điểm đạt (thang 1000)</label><input type="number" id="quickPass" value="700" min="0" max="1000"></div>
+    `;
+  }
+}
+
+let mockKeyFiles = [];
+let mockSubFiles = [];
+
+function renderMockFileList(role){
+  const files = role==='key' ? mockKeyFiles : mockSubFiles;
+  const el = document.getElementById('mock-'+role+'-list');
+  if(!el) return;
+  if(files.length===0){ el.innerHTML = 'Chưa chọn file nào'; return; }
+  const valid = files.filter(f=>extOfName(f.name));
+  const skipped = files.length - valid.length;
+  el.innerHTML = `<b style="color:var(--accent)">${valid.length} file</b> đã chọn: ` +
+    escapeHtml(valid.slice(0,6).map(f=>f.name).join(', ')) +
+    (valid.length>6 ? ` … (+${valid.length-6})` : '') +
+    (skipped>0 ? `<br><span style="color:var(--bad)">Bỏ qua ${skipped} file không đúng định dạng (.docx/.xlsx/.pptx/.mp4/.webm)</span>` : '');
+}
+
+function wireMockPicker(role){
+  const input = document.getElementById('mock-'+role+'-input');
+  const btnFiles = document.querySelector(`.mockPickBtn[data-role="${role}"][data-mode="files"]`);
+  const btnFolder = document.querySelector(`.mockPickBtn[data-role="${role}"][data-mode="folder"]`);
+  btnFiles.addEventListener('click', ()=>{ input.removeAttribute('webkitdirectory'); input.click(); });
+  btnFolder.addEventListener('click', ()=>{ input.setAttribute('webkitdirectory',''); input.click(); });
+  input.addEventListener('change', e=>{
+    const files = Array.from(e.target.files);
+    if(role==='key') mockKeyFiles = files; else mockSubFiles = files;
+    renderMockFileList(role);
+  });
+}
+
+function renderMockModules(){
+  const wrap = document.getElementById('submitModules');
+  wrap.innerHTML = `
+    <div class="modrow" style="align-items:flex-start">
+      <div class="modname mock">Đáp án</div>
+      <div style="flex:1">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn ghost mockPickBtn" data-role="key" data-mode="files" style="padding:8px 14px">📄 Chọn nhiều file</button>
+          <button type="button" class="btn ghost mockPickBtn" data-role="key" data-mode="folder" style="padding:8px 14px">📁 Chọn thư mục</button>
+        </div>
+        <input type="file" id="mock-key-input" multiple accept=".docx,.xlsx,.pptx,.mp4,.webm" style="display:none">
+        <div id="mock-key-list" class="small" style="margin-top:8px">Chưa chọn file nào</div>
+      </div>
+    </div>
+    <div class="modrow" style="align-items:flex-start">
+      <div class="modname mock">Bài làm</div>
+      <div style="flex:1">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn ghost mockPickBtn" data-role="sub" data-mode="files" style="padding:8px 14px">📄 Chọn nhiều file</button>
+          <button type="button" class="btn ghost mockPickBtn" data-role="sub" data-mode="folder" style="padding:8px 14px">📁 Chọn thư mục</button>
+        </div>
+        <input type="file" id="mock-sub-input" multiple accept=".docx,.xlsx,.pptx,.mp4,.webm" style="display:none">
+        <div id="mock-sub-list" class="small" style="margin-top:8px">Chưa chọn file nào</div>
+      </div>
+    </div>
+    <div class="small">Mỗi bộ (đáp án / bài làm) gồm <b>nhiều file .docx / .xlsx / .pptx / .mp4 / .webm</b> — mỗi file là 1 project. Hệ thống tự ghép cặp theo số thứ tự trong tên file (VD: <i>Project 1.docx</i> ↔ <i>Project 1_baithi.docx</i>); nếu tên không có số, sẽ ghép theo thứ tự tên file A→Z. Nếu đáp án 1 project là <b>video</b>, bài làm tương ứng phải là <b>Word/Excel/PowerPoint</b> (hệ thống đọc chữ trong video rồi so với nội dung file bài làm).</div>
+  `;
+  wireMockPicker('key');
+  wireMockPicker('sub');
+  renderMockFileList('key');
+  renderMockFileList('sub');
+}
+
+let videoKeyMode = 'file';
+
+function renderDirectModules(){
+  const wrap = document.getElementById('submitModules');
+  const mods = [
+    {key:'word', acc:'.docx', subAcc:'.docx'},
+    {key:'excel', acc:'.xlsx', subAcc:'.xlsx'},
+    {key:'ppt', acc:'.pptx', subAcc:'.pptx'}
+  ];
+  const docRows = mods.map(m=>`
+    <div class="modrow">
+      <div class="modname ${moduleClass(m.key)}">${moduleLabel(m.key)}</div>
+      <div class="keypair">
+        <div class="filebox"><input type="file" data-mod="${m.key}" class="directKey" accept="${m.acc}"><span class="name" id="dkey-${m.key}-name">Tải file đáp án ${m.acc}</span></div>
+        <div class="filebox"><input type="file" data-mod="${m.key}" class="directSub" accept="${m.subAcc}"><span class="name" id="dsub-${m.key}-name">Tải bài làm cần chấm ${m.subAcc}</span></div>
+      </div>
+    </div>
+  `).join('');
+
+  const videoRow = `
+    <div class="modrow" style="align-items:flex-start">
+      <div class="modname video">Video</div>
+      <div style="flex:1">
+        <div class="liquid-glass" style="display:inline-flex;gap:4px;padding:4px;border-radius:99px;margin-bottom:8px">
+          <button type="button" class="btn ghost modeBtn videoKeyModeBtn active" data-mode="file" style="padding:6px 12px;font-size:11.5px">Tải file video</button>
+          <button type="button" class="btn ghost modeBtn videoKeyModeBtn" data-mode="link" style="padding:6px 12px;font-size:11.5px">Dán link Google Drive</button>
+        </div>
+        <div id="videoKeyFileWrap">
+          <div class="filebox"><input type="file" data-mod="video" class="directKey" accept=".mp4,.webm"><span class="name" id="dkey-video-name">Tải file đáp án .mp4,.webm</span></div>
+        </div>
+        <div id="videoKeyLinkWrap" style="display:none">
+          <input type="text" id="videoKeyLink" placeholder="Dán link chia sẻ Google Drive của video đáp án">
+          <div class="small" style="margin-top:6px">Link phải để chế độ chia sẻ "Bất kỳ ai có link". Một số trường hợp Google Drive chặn trình duyệt đọc nội dung video qua link (giới hạn bảo mật CORS) — nếu báo lỗi, hãy tải video về máy rồi dùng "Tải file video" thay thế.</div>
+        </div>
+        <div class="keypair" style="margin-top:8px">
+          <div class="filebox"><input type="file" data-mod="video" class="directSub" accept=".docx,.xlsx,.pptx"><span class="name" id="dsub-video-name">Tải bài làm cần chấm .docx,.xlsx,.pptx</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="small">Phần Video: đáp án là <b>video</b> (file hoặc link Google Drive), bài làm là <b>1 trong 3 file Word / Excel / PowerPoint</b>. Hệ thống đọc chữ xuất hiện trong video (OCR) rồi so với nội dung file bài làm — chưa so được âm thanh/lời thoại, quá trình OCR có thể mất khoảng 1–2 phút. Nên dùng video .mp4 mã hoá <b>H.264/AAC</b> hoặc .webm — video quay từ điện thoại đôi khi dùng codec H.265 mà trình duyệt không phát được.</div>
+  `;
+
+  wrap.innerHTML = docRows + videoRow;
+
+  videoKeyMode = 'file';
+  wrap.querySelectorAll('.videoKeyModeBtn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      videoKeyMode = btn.dataset.mode;
+      wrap.querySelectorAll('.videoKeyModeBtn').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('videoKeyFileWrap').style.display = videoKeyMode==='file' ? '' : 'none';
+      document.getElementById('videoKeyLinkWrap').style.display = videoKeyMode==='link' ? '' : 'none';
+    });
+  });
+
+  wrap.querySelectorAll('.directKey').forEach(inp=>{
+    inp.addEventListener('change', e=>{
+      const f = e.target.files[0];
+      document.getElementById('dkey-'+e.target.dataset.mod+'-name').textContent = f? f.name : 'Tải file đáp án';
+    });
+  });
+  wrap.querySelectorAll('.directSub').forEach(inp=>{
+    inp.addEventListener('change', e=>{
+      const f = e.target.files[0];
+      document.getElementById('dsub-'+e.target.dataset.mod+'-name').textContent = f? f.name : 'Tải bài làm cần chấm';
+    });
+  });
+}
+
+function renderSavedModules(){
+  const ex = exams.find(e=>e.id === document.getElementById('examSelect').value);
+  const wrap = document.getElementById('submitModules');
+  if(!ex){ wrap.innerHTML=''; return; }
+  wrap.innerHTML = Object.keys(ex.modules).map(k=>{
+    const acc = k==='word'?'.docx':k==='excel'?'.xlsx':'.pptx';
+    return `<div class="modrow">
+      <div class="modname ${moduleClass(k)}">${moduleLabel(k)}</div>
+      <div class="filebox" style="flex:1"><input type="file" data-mod="${k}" class="submitFile" accept="${acc}"><span class="name" id="sub-${k}-name">Tải lên bài làm ${acc}</span></div>
+    </div>`;
+  }).join('');
+  wrap.querySelectorAll('.submitFile').forEach(inp=>{
+    inp.addEventListener('change', e=>{
+      const f = e.target.files[0];
+      document.getElementById('sub-'+e.target.dataset.mod+'-name').textContent = f? f.name : 'Tải lên bài làm';
+    });
+  });
+}
+
+document.querySelectorAll('.modeBtn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    gradeMode = btn.dataset.mode;
+    document.querySelectorAll('.modeBtn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    renderGradeMetaFields();
+    if(gradeMode==='direct') renderDirectModules();
+    else if(gradeMode==='mock') renderMockModules();
+    else document.getElementById('submitModules').innerHTML = '';
+    document.getElementById('gradeResultCard').style.display='none';
+  });
+});
+
+document.getElementById('btnClearGrade').addEventListener('click', ()=>{
+  renderGradeMetaFields();
+  if(gradeMode==='direct') renderDirectModules();
+  else if(gradeMode==='mock'){ mockKeyFiles=[]; mockSubFiles=[]; renderMockModules(); }
+  else document.getElementById('submitModules').innerHTML = '';
+  document.getElementById('gradeResultCard').style.display='none';
+});
+
+/* shared grading engine: pairs = {word:{keyAb,subAb}, excel:{...}, ppt:{...}} */
+async function runGrading(pairs){
+  const moduleScores = {};
+  const moduleDetails = {};
+  const moduleBreakdown = {};
+  for(const modKey of Object.keys(pairs)){
+    if(modKey === 'video'){
+      const {keySource, subFile, subExt} = pairs[modKey];
+      const r = await gradeVideoVsDocument(keySource, subFile, subExt, 6);
+      moduleScores.video = Math.round(r.pct*1000);
+      moduleDetails.video = `Khớp nội dung trung bình ${(r.pct*100).toFixed(1)}% qua ${r.items.length} mốc thời gian video`;
+      moduleBreakdown.video = { type:'video', items: r.items };
+      continue;
+    }
+    const {keyAb, subAb} = pairs[modKey];
+    if(modKey === 'excel'){
+      const keyCells = extractXlsxCells(keyAb);
+      const subCells = extractXlsxCells(subAb);
+      const r = compareExcel(keyCells, subCells);
+      moduleScores.excel = Math.round(r.pct*1000);
+      moduleDetails.excel = `${r.matched}/${r.total} ô khớp đáp án`;
+      moduleBreakdown.excel = { type:'excel', sheetBreakdown: r.sheetBreakdown, mismatches: r.mismatches, matched: r.matched, total: r.total };
+    } else if(modKey === 'word'){
+      const keyText = await extractDocxText(keyAb);
+      const subText = await extractDocxText(subAb);
+      const r = compareTextModule(keyText, subText);
+      moduleScores.word = Math.round(r.pct*1000);
+      moduleDetails.word = `Độ tương đồng nội dung: ${(r.pct*100).toFixed(1)}%`;
+      moduleBreakdown.word = { type:'word', items: r.items };
+    } else if(modKey === 'ppt'){
+      const keySlides = await extractPptxSlides(keyAb);
+      const subSlides = await extractPptxSlides(subAb);
+      const r = comparePptx(keySlides, subSlides);
+      moduleScores.ppt = Math.round(r.pct*1000);
+      moduleDetails.ppt = `${r.slideCountSub}/${r.slideCountKey} slide, tương đồng nội dung ${(r.pct*100).toFixed(1)}%`;
+      moduleBreakdown.ppt = { type:'ppt', items: r.items, slideCountKey: r.slideCountKey, slideCountSub: r.slideCountSub };
+    }
+  }
+  return {moduleScores, moduleDetails, moduleBreakdown};
+}
+
+document.getElementById('btnGrade').addEventListener('click', async ()=>{
+  const student = 'Lượt chấm #' + (results.length + 1);
+
+  const btn = document.getElementById('btnGrade');
+  btn.disabled = true; btn.textContent = 'Đang chấm...';
+
+  try{
+    let examName, passThreshold, moduleScores, moduleDetails, moduleBreakdown;
+
+    if(gradeMode === 'mock'){
+      examName = 'Mock Test';
+      passThreshold = parseIntOr(document.getElementById('quickPass').value, 700);
+      if(mockKeyFiles.length===0 || mockSubFiles.length===0){ toast('Hãy chọn cả bộ file đáp án và bộ file bài làm của mock test', true); btn.disabled=false; btn.textContent='Chấm điểm'; return; }
+      const { items, pct } = await gradeMockTestFiles(mockKeyFiles, mockSubFiles);
+      moduleScores = { mock: Math.round(pct*1000) };
+      moduleDetails = { mock: `${items.length} project — điểm trung bình các project` };
+      moduleBreakdown = { mock: { type:'mock', items } };
+    } else {
+      let pairsMeta = {}; // {mod: {keyFile, subFile}}
+      if(gradeMode === 'direct'){
+        passThreshold = parseIntOr(document.getElementById('quickPass').value, 700);
+        document.querySelectorAll('.directKey').forEach(inp=>{
+          const mod = inp.dataset.mod;
+          if(mod === 'video') return; // video handled separately below (supports link mode)
+          const subInp = document.querySelector(`.directSub[data-mod="${mod}"]`);
+          if(inp.files[0] && subInp && subInp.files[0]){
+            pairsMeta[mod] = { keyFile: inp.files[0], subFile: subInp.files[0] };
+          }
+        });
+        const videoSubInp = document.querySelector('.directSub[data-mod="video"]');
+        if(videoSubInp && videoSubInp.files[0]){
+          if(videoKeyMode === 'link'){
+            const link = document.getElementById('videoKeyLink').value.trim();
+            if(link) pairsMeta.video = { keyUrl: link, subFile: videoSubInp.files[0] };
+          } else {
+            const videoKeyInp = document.querySelector('.directKey[data-mod="video"]');
+            if(videoKeyInp && videoKeyInp.files[0]) pairsMeta.video = { keyFile: videoKeyInp.files[0], subFile: videoSubInp.files[0] };
+          }
+        }
+        if(Object.keys(pairsMeta).length===0){ toast('Hãy tải lên cả file đáp án và bài làm cho ít nhất 1 phần', true); btn.disabled=false; btn.textContent='Chấm điểm'; return; }
+        examName = Object.keys(pairsMeta).map(moduleLabel).join(' + ');
+      } else {
+        const examId = document.getElementById('examSelect').value;
+        const ex = exams.find(e=>e.id===examId);
+        if(!ex){ toast('Vui lòng chọn đề thi', true); btn.disabled=false; btn.textContent='Chấm điểm'; return; }
+        examName = ex.name; passThreshold = ex.pass;
+        const fileInputs = document.querySelectorAll('.submitFile');
+        fileInputs.forEach(inp=>{
+          if(inp.files[0]) pairsMeta[inp.dataset.mod] = { keyAbB64: ex.modules[inp.dataset.mod].data, subFile: inp.files[0] };
+        });
+        if(Object.keys(pairsMeta).length===0){ toast('Hãy tải lên ít nhất 1 bài làm', true); btn.disabled=false; btn.textContent='Chấm điểm'; return; }
+      }
+
+      // build pairs (ArrayBuffer for docx/xlsx/pptx, raw Files for video)
+      const pairs = {};
+      for(const mod of Object.keys(pairsMeta)){
+        const m = pairsMeta[mod];
+        if(mod === 'video'){
+          let keySource;
+          if(m.keyUrl){
+            const directUrl = driveLinkToDirectUrl(m.keyUrl);
+            if(!directUrl) throw new Error('Link Google Drive không hợp lệ. Hãy dán đúng link chia sẻ (dạng .../file/d/ID/view hoặc .../uc?id=ID).');
+            keySource = directUrl;
+          } else {
+            assertFileType(m.keyFile, 'video', 'đáp án');
+            keySource = m.keyFile;
+          }
+          const subExt = extOfName(m.subFile.name);
+          if(!subExt || subExt === '.mp4' || subExt === '.webm'){
+            throw new Error(`File bài làm của phần Video phải là .docx, .xlsx hoặc .pptx (bạn đang chọn "${m.subFile.name}")`);
+          }
+          pairs.video = { keySource, subFile: m.subFile, subExt };
+          continue;
+        }
+        if(m.keyFile) assertFileType(m.keyFile, mod, 'đáp án');
+        assertFileType(m.subFile, mod, 'bài làm');
+        const keyAb = m.keyFile ? await readFileAsArrayBuffer(m.keyFile) : b642ab(m.keyAbB64);
+        const subAb = await readFileAsArrayBuffer(m.subFile);
+        pairs[mod] = { keyAb, subAb };
+      }
+
+      ({moduleScores, moduleDetails, moduleBreakdown} = await runGrading(pairs));
+    }
+
+    const scoreVals = Object.values(moduleScores);
+    const total = scoreVals.length ? Math.round(scoreVals.reduce((a,b)=>a+b,0)/scoreVals.length) : 0;
+    const pass = total >= passThreshold;
+
+    const result = { id: uid(), examId: null, examName, student, date: new Date().toISOString(), modules: moduleScores, details: moduleDetails, breakdown: moduleBreakdown, total, pass, passThreshold };
+    results.push(result);
+    await storeSet('results', results);
+
+    renderGradeResult(result);
+    toast('Đã chấm xong! Điểm: '+result.total+'/1000');
+  }catch(err){
+    console.error(err);
+    toast('Lỗi khi chấm điểm: '+err.message, true);
+  }finally{
+    btn.disabled = false; btn.textContent = 'Chấm điểm';
+  }
+});
+
+function statusOk(pct){ return pct >= 0.6; }
+
+function buildSkillBars(r){
+  const modKeys = Object.keys(r.modules);
+  const bd = r.breakdown || {};
+  // single module with item-level breakdown -> show granular bars
+  if(modKeys.length === 1){
+    const k = modKeys[0];
+    let items = null;
+    if(k==='excel' && bd.excel) items = bd.excel.sheetBreakdown.map(s=>({label:s.label, pct:s.pct}));
+    if(k==='word' && bd.word) items = bd.word.items.map(it=>({label:it.label, pct:it.pct}));
+    if(k==='ppt' && bd.ppt) items = bd.ppt.items.map(it=>({label:it.label, pct:it.pct}));
+    if(k==='mock' && bd.mock) items = bd.mock.items.map(it=>({label:it.label, pct:it.pct}));
+    if(k==='video' && bd.video) items = bd.video.items.map(it=>({label:it.label, pct:it.pct}));
+    if(items && items.length){
+      const shown = items.slice(0,12);
+      let html = shown.map(it=>skillBarHTML(it.label, it.pct)).join('');
+      if(items.length>12) html += `<div class="small">+ ${items.length-12} mục khác</div>`;
+      return html;
+    }
+  }
+  // multi-module (or no breakdown) -> module-level bars
+  return modKeys.map(k=>skillBarHTML(moduleLabel(k), r.modules[k]/1000)).join('');
+}
+function skillBarHTML(label, pct){
+  const p = Math.round(pct*1000)/10;
+  const color = pct>=0.8 ? 'var(--good)' : pct>=0.6 ? 'var(--accent)' : 'var(--bad)';
+  return `<div class="skillbar">
+    <div class="toprow"><span class="l">${escapeHtml(label)}</span><span class="p">${p}%</span></div>
+    <div class="track"><div style="width:${p}%;background:${color}"></div></div>
+  </div>`;
+}
+
+function buildDetailTable(r){
+  const modKeys = Object.keys(r.modules);
+  const bd = r.breakdown || {};
+  if(modKeys.length === 1){
+    const k = modKeys[0];
+    if(k==='excel' && bd.excel){
+      const mism = bd.excel.mismatches || [];
+      const head = `<div class="small" style="margin-bottom:10px">${bd.excel.matched}/${bd.excel.total} ô khớp đáp án${mism.length?` — hiển thị ${mism.length} ô lệch đầu tiên`:''}</div>`;
+      if(mism.length===0) return head + '<div class="empty">Không có ô nào lệch — khớp toàn bộ đáp án.</div>';
+      const rows = mism.map(m=>`<tr>
+        <td class="statusicon bad">✕</td>
+        <td>${escapeHtml(m.sheet)}!${escapeHtml(m.ref)}</td>
+        <td class="previewcell">${escapeHtml(m.expected)}</td>
+        <td class="previewcell">${escapeHtml(m.actual)}</td>
+      </tr>`).join('');
+      return head + `<table><thead><tr><th>Trạng thái</th><th>Vị trí</th><th>Đáp án</th><th>Bài làm</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+    if((k==='word' && bd.word) || (k==='ppt' && bd.ppt)){
+      const items = k==='word' ? bd.word.items : bd.ppt.items;
+      if(!items.length) return '<div class="empty">Không có nội dung để đối chiếu.</div>';
+      const rows = items.map(it=>`<tr>
+        <td class="statusicon ${statusOk(it.pct)?'ok':'bad'}">${statusOk(it.pct)?'✓':'✕'}</td>
+        <td>${escapeHtml(it.label)}</td>
+        <td class="previewcell">${it.keyPreview ? escapeHtml(it.keyPreview) : '<span class="small">(trống)</span>'}</td>
+        <td class="previewcell">${it.subPreview ? escapeHtml(it.subPreview) : '<span class="small">(trống)</span>'}</td>
+      </tr>`).join('');
+      return `<table><thead><tr><th>Trạng thái</th><th>Mục</th><th>Đáp án</th><th>Bài làm</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+    if(k==='mock' && bd.mock){
+      const items = bd.mock.items;
+      if(!items.length) return '<div class="empty">Không có project nào để đối chiếu.</div>';
+      const rows = items.map((it,i)=>`<tr class="mockProjRow" data-idx="${i}">
+        <td class="statusicon ${statusOk(it.pct)?'ok':'bad'}">${statusOk(it.pct)?'✓':'✕'}</td>
+        <td>${escapeHtml(it.label)}</td>
+        <td><b>${Math.round(it.pct*1000)}</b>/1000</td>
+        <td class="previewcell">${escapeHtml(it.note||'')}</td>
+      </tr>`).join('');
+      return `<table><thead><tr><th>Trạng thái</th><th>Project</th><th>Điểm</th><th>Ghi chú</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="small" style="margin-top:8px">Bấm vào một project để xem chi tiết các phần bị sai so với đáp án.</div>
+      <div id="mockDetail-${r.id}" style="margin-top:12px"></div>`;
+    }
+    if(k==='video' && bd.video){
+      return buildVideoDetailRows(bd.video.items);
+    }
+  }
+  // fallback: module summary table
+  const rows = modKeys.map(k=>`<tr>
+    <td class="statusicon ${r.modules[k]>=r.passThreshold?'ok':'bad'}">${r.modules[k]>=r.passThreshold?'✓':'✕'}</td>
+    <td>${moduleLabel(k)}</td>
+    <td><b>${r.modules[k]}</b>/1000</td>
+    <td class="previewcell">${escapeHtml(r.details[k]||'')}</td>
+  </tr>`).join('');
+  return `<table><thead><tr><th>Trạng thái</th><th>Phần thi</th><th>Điểm</th><th>Chi tiết</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function buildResultDetailHTML(r){
+  const d = new Date(r.date);
+  const dateStr = d.toLocaleDateString('vi-VN') + ' ' + d.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+  return `
+  <div class="grid cols-2" style="align-items:start">
+    <div class="card" style="text-align:center">
+      <div class="small">Điểm số</div>
+      <div class="score-pop" style="font-size:42px;font-weight:800;line-height:1;margin-top:6px"><span class="score-count" id="scoreCount-${r.id}" data-target="${r.total}">0</span><span class="small" style="font-size:16px">/1000</span></div>
+      <div class="scorebar" style="width:70%;height:8px;margin:12px auto"><div style="width:${r.total/10}%;background:${r.pass?'var(--good)':'var(--bad)'}"></div></div>
+      <span class="pill ${r.pass?'pass':'fail'}" style="font-size:13px;padding:4px 14px">${r.pass?'Passed':'Failed'}</span>
+      <div class="infogrid">
+        <div><label>Phần thi</label><div class="val">${Object.keys(r.modules).map(moduleLabel).join(', ')}</div></div>
+        <div><label>Chế độ</label><div class="val">Chấm tự động</div></div>
+        <div><label>Điểm đỗ</label><div class="val">${r.passThreshold}/1000</div></div>
+        <div><label>Ngày làm bài</label><div class="val">${dateStr}</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2><span class="icobadge" style="background:var(--ic3)">🎯</span>Phân tích kỹ năng</h2>
+      <div class="sub">${Object.keys(r.modules).length===1?'Điểm theo từng phần nội dung':'Điểm theo từng phần thi'}</div>
+      ${buildSkillBars(r)}
+    </div>
+  </div>
+  <div class="card">
+    <h2><span class="icobadge" style="background:var(--ic5)">🔍</span>Chi tiết</h2>
+    ${buildDetailTable(r)}
+  </div>`;
+}
+
+function buildVideoDetailRows(items){
+  if(!items || !items.length) return '<div class="empty">Không có mốc thời gian nào để đối chiếu.</div>';
+  const rows = items.map(it=>`<tr>
+    <td class="statusicon ${statusOk(it.pct)?'ok':'bad'}">${statusOk(it.pct)?'✓':'✕'}</td>
+    <td>${escapeHtml(it.label)}</td>
+    <td>${it.keyThumb ? `<img src="${it.keyThumb}" alt="khung hình video" style="width:90px;border-radius:8px;display:block;margin-bottom:4px">` : ''}<span class="previewcell">${escapeHtml(it.keyPreview || '')}</span></td>
+    <td class="previewcell">${escapeHtml(it.subPreview || '')}</td>
+    <td class="previewcell">${escapeHtml(it.note||'')}</td>
+  </tr>`).join('');
+  return `<table><thead><tr><th>Trạng thái</th><th>Mốc thời gian</th><th>Video đáp án (OCR)</th><th>Bài làm</th><th>Ghi chú</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function buildMockProjectDetailHTML(it){
+  const sb = it.subBreakdown;
+  const title = `<h2 style="margin-bottom:10px">${escapeHtml(it.label)} — chi tiết sai</h2>`;
+  if(!sb){
+    return `<div class="card">${title}<div class="empty">${escapeHtml(it.note||'Không có dữ liệu chi tiết.')}</div></div>`;
+  }
+  if(sb.type === 'excel'){
+    const mism = sb.mismatches || [];
+    const summary = `<div class="small" style="margin-bottom:10px">${sb.matched}/${sb.total} ô khớp đáp án${mism.length?` — hiển thị ${mism.length} ô lệch đầu tiên`:''}</div>`;
+    if(mism.length===0) return `<div class="card">${title}${summary}<div class="empty">Không có ô nào lệch — khớp toàn bộ đáp án.</div></div>`;
+    const rows = mism.map(m=>`<tr>
+      <td class="statusicon bad">✕</td>
+      <td>${escapeHtml(m.sheet)}!${escapeHtml(m.ref)}</td>
+      <td class="previewcell">${escapeHtml(String(m.expected))}</td>
+      <td class="previewcell">${escapeHtml(String(m.actual))}</td>
+    </tr>`).join('');
+    return `<div class="card">${title}${summary}<table><thead><tr><th>Trạng thái</th><th>Vị trí</th><th>Đáp án</th><th>Bài làm</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  if(sb.type === 'video'){
+    return `<div class="card">${title}${buildVideoDetailRows(sb.items)}</div>`;
+  }
+  // word / ppt
+  const items = sb.items || [];
+  if(!items.length) return `<div class="card">${title}<div class="empty">Không có nội dung để đối chiếu.</div></div>`;
+  const wrong = items.filter(x=>!statusOk(x.pct));
+  const shown = wrong.length ? wrong : items;
+  const note = wrong.length===0
+    ? '<div class="small" style="margin-bottom:8px;color:var(--good)">Không phát hiện phần nào bị sai đáng kể.</div>'
+    : `<div class="small" style="margin-bottom:8px">${wrong.length}/${items.length} mục bị lệch — hiển thị bên dưới.</div>`;
+  const rows = shown.map(x=>`<tr>
+    <td class="statusicon ${statusOk(x.pct)?'ok':'bad'}">${statusOk(x.pct)?'✓':'✕'}</td>
+    <td>${escapeHtml(x.label)}</td>
+    <td class="previewcell">${x.keyPreview ? escapeHtml(x.keyPreview) : '<span class="small">(trống)</span>'}</td>
+    <td class="previewcell">${x.subPreview ? escapeHtml(x.subPreview) : '<span class="small">(trống)</span>'}</td>
+  </tr>`).join('');
+  return `<div class="card">${title}${note}<table><thead><tr><th>Trạng thái</th><th>Mục</th><th>Đáp án</th><th>Bài làm</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function wireMockProjectRows(r, container){
+  const bd = r.breakdown && r.breakdown.mock;
+  if(!bd || !container) return;
+  container.querySelectorAll('.mockProjRow').forEach(tr=>{
+    tr.addEventListener('click', ()=>{
+      const panel = container.querySelector('#mockDetail-'+r.id);
+      if(!panel) return;
+      const idx = parseInt(tr.dataset.idx,10);
+      const it = bd.items[idx];
+      panel.innerHTML = buildMockProjectDetailHTML(it);
+    });
+  });
+}
+
+function wireResultAnimations(r, container){
+  const el = container.querySelector('#scoreCount-'+r.id);
+  if(el){
+    animateCountUp(el, r.total, 900);
+    if(r.pass) setTimeout(()=>fireConfetti(el), 150);
+  }
+}
+
+function renderGradeResult(r){
+  const card = document.getElementById('gradeResultCard');
+  card.style.display='';
+  const container = document.getElementById('gradeResult');
+  container.innerHTML = buildResultDetailHTML(r);
+  wireMockProjectRows(r, container);
+  wireResultAnimations(r, container);
+}
+
+/* ---------------- analytics ---------------- */
+let chart1, chart2;
+function renderAnalytics(){
+  const total = results.length;
+  const passCount = results.filter(r=>r.pass).length;
+  const avg = total? Math.round(results.reduce((a,r)=>a+r.total,0)/total) : 0;
+  document.getElementById('statCards').innerHTML = `
+    <div class="stat"><span class="icobadge" style="background:var(--ic1)">🧮</span><div class="v" style="margin-top:10px"><span class="score-count" id="statTotal">0</span></div><div class="l">Tổng số bài đã chấm</div></div>
+    <div class="stat"><span class="icobadge" style="background:var(--ic6)">📐</span><div class="v" style="margin-top:10px"><span class="score-count" id="statAvg">0</span></div><div class="l">Điểm trung bình toàn hệ thống</div></div>
+    <div class="stat"><span class="icobadge" style="background:var(--ic5)">✅</span><div class="v" style="margin-top:10px"><span class="score-count" id="statRate">0</span>%</div><div class="l">Tỉ lệ đạt (${passCount}/${total})</div></div>
+  `;
+  animateCountUp(document.getElementById('statTotal'), total, 700);
+  animateCountUp(document.getElementById('statAvg'), avg, 900);
+  animateCountUp(document.getElementById('statRate'), total? Math.round(passCount/total*100):0, 800);
+
+  // by module
+  const modSums = {word:[],excel:[],ppt:[],video:[],mock:[]};
+  results.forEach(r=>Object.keys(r.modules).forEach(k=>{ if(!modSums[k]) modSums[k]=[]; modSums[k].push(r.modules[k]); }));
+  const modLabels = ['word','excel','ppt','video','mock'].filter(k=>modSums[k].length>0);
+  const modAvgs = modLabels.map(k=>Math.round(modSums[k].reduce((a,b)=>a+b,0)/modSums[k].length));
+
+  if(chart1) chart1.destroy();
+  chart1 = new Chart(document.getElementById('chartByModule'), {
+    type:'bar',
+    data:{ labels: modLabels.map(moduleLabel), datasets:[{ label:'Điểm trung bình', data: modAvgs, backgroundColor: modLabels.map(k=>({word:'#0ea5c4',excel:'#17c98d',ppt:'#ff5b1f',video:'#ff3b5c',mock:'#7a5cff'}[k])), borderRadius:8 }]},
+    options:{ scales:{ y:{ beginAtZero:true, max:1000, ticks:{color:'#78737a'}, grid:{color:'rgba(11,11,16,.06)'} }, x:{ ticks:{color:'#78737a'}, grid:{display:false} } }, plugins:{legend:{display:false}} }
+  });
+
+  // distribution
+  const buckets = [0,0,0,0,0]; // <500,500-699,700-799,800-899,900-1000
+  results.forEach(r=>{
+    if(r.total<500) buckets[0]++;
+    else if(r.total<700) buckets[1]++;
+    else if(r.total<800) buckets[2]++;
+    else if(r.total<900) buckets[3]++;
+    else buckets[4]++;
+  });
+  if(chart2) chart2.destroy();
+  chart2 = new Chart(document.getElementById('chartDist'), {
+    type:'bar',
+    data:{ labels:['<500','500-699','700-799','800-899','900-1000'], datasets:[{ label:'Số bài', data:buckets, backgroundColor:'#ff5b1f', borderRadius:8 }]},
+    options:{ scales:{ y:{ beginAtZero:true, ticks:{color:'#78737a',stepSize:1}, grid:{color:'rgba(11,11,16,.06)'} }, x:{ ticks:{color:'#78737a'}, grid:{display:false} } }, plugins:{legend:{display:false}} }
+  });
+
+  // table
+  const wrap = document.getElementById('resultsTableWrap');
+  if(results.length===0){ wrap.innerHTML = '<div class="empty">Chưa có kết quả nào được chấm.</div>'; return; }
+  const rows = results.slice().reverse().map(r=>{
+    const modCells = Object.keys(r.modules).map(k=>`${moduleLabel(k)} ${r.modules[k]}`).join(' · ');
+    const d = new Date(r.date);
+    return `<tr class="resultRow" data-id="${r.id}" style="cursor:pointer">
+      <td>${modCells}</td>
+      <td><b>${r.total}</b></td>
+      <td><span class="pill ${r.pass?'pass':'fail'}">${r.pass?'Đạt':'Chưa đạt'}</span></td>
+      <td class="small">${d.toLocaleDateString('vi-VN')} ${d.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})}</td>
+    </tr>`;
+  }).join('');
+  wrap.innerHTML = `<table><thead><tr><th>Điểm từng phần</th><th>Tổng</th><th>Kết quả</th><th>Thời gian</th></tr></thead><tbody>${rows}</tbody></table>`;
+  wrap.querySelectorAll('.resultRow').forEach(tr=>{
+    tr.addEventListener('click', ()=>{
+      const r = results.find(x=>x.id === tr.dataset.id);
+      if(r) showAnalyticsDetail(r);
+    });
+  });
+}
+
+function showAnalyticsDetail(r){
+  document.getElementById('analyticsList').style.display='none';
+  const panel = document.getElementById('analyticsDetail');
+  panel.style.display='';
+  panel.innerHTML = `<span class="backlink" id="backToAnalyticsList">← Quay lại danh sách kết quả</span>` + buildResultDetailHTML(r);
+  wireMockProjectRows(r, panel);
+  wireResultAnimations(r, panel);
+  document.getElementById('backToAnalyticsList').addEventListener('click', ()=>{
+    panel.style.display='none';
+    document.getElementById('analyticsList').style.display='';
+  });
+}
+
+/* ---------------- init ---------------- */
+(async function init(){
+  exams = (await storeGet('exams')) || [];
+  results = (await storeGet('results')) || [];
+  renderExamList();
+  renderGradeMetaFields();
+  renderDirectModules();
+})();
+</script>
+</body>
+</html>
